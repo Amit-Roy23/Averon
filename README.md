@@ -20,7 +20,18 @@ Web software for **Averon™ Sarees & Ethnic Wear**. It covers billing (POS), in
 | `APP_TIMEZONE` | optional | defaults to `Asia/Kolkata` |
 | `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | optional | e-mail for summaries (can also be set in *Settings → E-mail*) |
 
-4. Deploy, then open the site. The first visit goes to **/setup**, where you create the **Admin** account and the first store. A *Main Godown*, GST classes (Apparel 5%/18% by price, 5/12/18%, Exempt) and starter categories (Sarees, Inner Garments, Blouses with their attributes) are created automatically.
+4. Deploy and open the site. No setup page is needed: on the first visit to an empty database the app creates the business automatically. That includes the **Averon Barrackpore** store, a **Main Godown**, GST classes (Apparel 5%/18% by price, 5/12/18%, Exempt), starter categories with their attributes, two salespeople, a demo customer and a few demo products with stock. The sign-in page then lists the demo logins; tap one to sign in.
+
+### Demo logins
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@averon.in` | `Admin@123` |
+| Manager | `manager@averon.in` | `Manager@123` |
+| Accountant | `accounts@averon.in` | `Accounts@123` |
+| Operator (billing) | `operator@averon.in` | `Operator@123` |
+
+**Before going live:** change these passwords in *Admin → Users*. An account drops off the sign-in page as soon as its password changes. To hide the demo box completely, turn off *Settings → Billing → Show demo logins*.
 
 `vercel.json` schedules the daily summary e-mail at **23:00 IST** (`/api/cron/daily-summary`).
 
@@ -59,6 +70,7 @@ npm run dev                  # http://localhost:3000
 - GST: admin-controlled tax classes and slabs, price-inclusive (backward) or exclusive (forward) calculation, CGST+SGST / IGST, round-off. Each store has its own GSTIN and invoice series (`AVR1/26-27/00001`).
 - Split payments (cash/UPI/card/credit note), change calculation, keyboard shortcuts (F2 scan, F4 customer, F9 checkout).
 - **8 invoice templates** (A4, A5, thermal 80 mm & 58 mm); the admin picks one per store along with the printer type (laser / thermal).
+- **Address label print**: available from the invoice page and the bill-saved screen. It prints the customer's delivery address with an optional sender address, invoice no., bill amount (COD) and a note. Sizes: courier 4×6 in, 100×75 / 75×50 mm stickers, 80 mm thermal roll, A4 sheets with 4 or 8 labels, and A5. The address can be edited before printing and saved back to the customer.
 - **WhatsApp**: sends the invoice PDF (the same design as the printout) without printing.
 
 **Returns: no cash refund**

@@ -7,6 +7,7 @@ import { Pencil, Ban, Undo2, History } from "lucide-react";
 import { Badge, Button, Card, Loading, PageHeader, useToast } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { DocumentView } from "@/components/invoice/DocumentView";
+import { AddressLabelButton } from "@/components/AddressLabel";
 import { saleToDoc } from "@/components/invoice/InvoiceDocument";
 import { api, useApi } from "@/lib/client";
 import { fmtDate, inr } from "@/lib/format";
@@ -35,6 +36,7 @@ export default function SaleDetail({ params }: { params: Promise<{ id: string }>
       <PageHeader back="/sales" title={s.number} subtitle={`${fmtDate(s.createdAt, true)} · ${s.location?.name}`}
         actions={<>
           {s.status === "cancelled" && <Badge tone="red">Cancelled</Badge>}
+          {s.status === "completed" && <AddressLabelButton sale={s} settings={settings} />}
           {returnable && can("returns") && <Link href={`/returns?sale=${s._id}`}><Button variant="outline" icon={<Undo2 className="h-4 w-4" />}>Return / Credit note</Button></Link>}
           {user.role === "admin" && s.status === "completed" && <>
             <Button variant="outline" icon={<Pencil className="h-4 w-4" />} onClick={() => router.push(`/pos?edit=${s._id}`)}>Edit</Button>

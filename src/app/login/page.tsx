@@ -1,10 +1,12 @@
 "use client";
 import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { Eye, EyeOff, LogIn, KeyRound } from "lucide-react";
 import { AuthLayout } from "@/components/AuthLayout";
 import { Button, Field, Input } from "@/components/ui";
 import { api } from "@/lib/client";
+
+type DemoUser = { role: string; label: string; email: string; password: string };
 
 function LoginForm() {
   const router = useRouter();
@@ -15,20 +17,22 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
-    api<{ needsSetup: boolean }>("/api/setup").then((r) => r.needsSetup && router.replace("/setup")).catch(() => {});
-  }, [router]);
+  const [demo, setDemo] = useState<DemoUser[]>([]);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  useEffect(() => {
+    api<{ users: DemoUser[] }>("/api/auth/demo").then((r) => setDemo(r.users || [])).catch(() => {});
+  }, []);
+
+  async function signIn(em: string, pw: string) {
     setError(""); setLoading(true);
     try {
-      const r = await api<{ role: string }>("/api/auth/login", { body: { email, password } });
+      const r = await api<{ role: string }>("/api/auth/login", { body: { email: em, password: pw } });
       const next = sp.get("next");
       router.replace(next && next.startsWith("/") ? next : r.role === "operator" ? "/pos" : "/dashboard");
       router.refresh();
     } catch (err) { setError((err as Error).message); setLoading(false); }
   }
+  function submit(e: React.FormEvent) { e.preventDefault(); signIn(email, password); }
 
   return (
     <form onSubmit={submit} className="space-y-4">
@@ -44,6 +48,21 @@ function LoginForm() {
       {error && <div className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       <Button type="submit" size="lg" className="w-full" loading={loading} icon={<LogIn className="h-4 w-4" />}>Sign in</Button>
       <p className="pt-2 text-center text-xs text-ink-500">Forgot your password? Ask the administrator to reset it.</p>
+      {demo.length > 0 && (
+        <div className="rounded-2xl border border-dashed border-gold-300 bg-gold-50/60 p-3">
+          <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-gold-700"><KeyRound className="h-3.5 w-3.5" />Demo logins · tap to sign in</div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {demo.map((u) => (
+              <button key={u.email} type="button" disabled={loading} onClick={() => { setEmail(u.email); setPassword(u.password); signIn(u.email, u.password); }}
+                className="rounded-xl border border-cream-300 bg-white px-3 py-2 text-left transition hover:border-brand-300 hover:bg-brand-50 disabled:opacity-60">
+                <div className="text-sm font-semibold text-brand-800">{u.label}</div>
+                <div className="truncate text-xs text-ink-500">{u.email}</div>
+                <div className="text-xs text-ink-500">Password: <span className="font-mono text-ink-700">{u.password}</span></div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </form>
   );
 }

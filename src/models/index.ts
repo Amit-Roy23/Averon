@@ -322,6 +322,7 @@ const SettingsSchema = new Schema({
   allowNegativeStock: { type: Boolean, default: false },
   creditNoteValidityDays: { type: Number, default: 180 },
   barcodePrefix: { type: String, default: "AV" },
+  showDemoLogins: { type: Boolean, default: true },
   whatsapp: {
     enabled: { type: Boolean, default: false },
     phoneNumberId: String,

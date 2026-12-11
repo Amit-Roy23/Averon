@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import bcrypt from "bcryptjs";
-import { dbConnect } from "@/lib/db";
+import { ensureSeeded } from "@/lib/seed";
 import { errorResponse, HttpError } from "@/lib/api";
 import { User } from "@/models";
 import { signSession, SESSION_COOKIE, LOCATION_COOKIE } from "@/lib/session";
@@ -10,7 +10,7 @@ const attempts = new Map<string, { n: number; at: number }>();
 
 export async function POST(req: NextRequest) {
   try {
-    await dbConnect();
+    await ensureSeeded(); // first visit on an empty database creates the demo business
     const { email, password } = await req.json();
     const key = String(email || "").toLowerCase();
     const a = attempts.get(key);

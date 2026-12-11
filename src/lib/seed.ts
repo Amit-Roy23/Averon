@@ -81,7 +81,7 @@ async function seed() {
     ],
   });
   const inner = await cat("Inner Garments", {
-    hsn: "6212", taxClass: apparel._id,
+    hsn: "6212", taxClass: apparel._id, branded: true,
     attributes: [
       { key: "gender", label: "Gender", type: "select", options: ["Women", "Men", "Girls", "Boys", "Unisex"], required: true },
       { key: "garmentType", label: "Garment Type", type: "select", options: ["Bra", "Panty", "Camisole", "Slip", "Petticoat", "Shapewear", "Vest", "Brief"] },

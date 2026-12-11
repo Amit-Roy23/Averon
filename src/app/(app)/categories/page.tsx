@@ -76,6 +76,7 @@ function CategoryModal({ value, tops, taxClasses, onClose, onSaved }: any) {
         <Field label="Parent category"><Select value={c.parent} onChange={(e) => setC({ ...c, parent: e.target.value })}><option value="">— Top level —</option>{tops.filter((t: any) => t._id !== c._id).map((t: any) => <option key={t._id} value={t._id}>{t.name}</option>)}</Select></Field>
         <Field label="HSN code"><Input value={c.hsn || ""} onChange={(e) => setC({ ...c, hsn: e.target.value })} /></Field>
         <Field label="GST class"><Select value={c.taxClass || ""} onChange={(e) => setC({ ...c, taxClass: e.target.value })}><option value="">{c.parent ? "Inherit from parent" : "None"}</option>{taxClasses.map((t: any) => <option key={t._id} value={t._id}>{t.name}</option>)}</Select></Field>
+        {!c.parent && <div className="sm:col-span-2"><Toggle checked={!!c.branded} onChange={(v) => setC({ ...c, branded: v })} label="Branded products" description="New products in this category use the supplier's barcode (e.g. inner garments). Off = barcodes are generated (e.g. sarees)." /></div>}
         <div className="sm:col-span-2"><Toggle checked={c.active} onChange={(v) => setC({ ...c, active: v })} label="Active" /></div>
       </div>
       <div className="mt-5 flex items-center justify-between">

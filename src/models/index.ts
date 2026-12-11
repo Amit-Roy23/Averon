@@ -77,6 +77,7 @@ const CategorySchema = new Schema({
   hsn: String,
   taxClass: { type: ObjectId, ref: "TaxClass" },
   attributes: [AttributeDefSchema],
+  branded: { type: Boolean, default: false }, // new products default to supplier barcodes
   active: { type: Boolean, default: true },
 }, opts);
 CategorySchema.index({ parent: 1, name: 1 }, { unique: true });

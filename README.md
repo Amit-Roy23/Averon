@@ -55,16 +55,23 @@ npm run dev                  # http://localhost:3000
 - Operators bill, take returns and request transfers **only for the stores assigned to them**. They cannot see other stores' performance, and they cannot alter an invoice after it is generated (view / print / WhatsApp only).
 
 **Catalogue**
+- Category-wise product entry: pick the category first (Sarees, Inner Garments…). The form then shows that category's own fields, defaults to branded or unbranded per category, suggests a name, and has quick-add buttons for sizes (each size becomes its own item with its own barcode).
 - Dynamic categories and sub-categories. Admin defines each category's attributes (e.g. Saree: fabric, work/design, article; Inner garments: gender, type, brand, size, cup size, color, color code), with required / option lists / "creates a variant".
 - Pricing per variant: MRP, retail, wholesale, discount %, cost, plus a **product-level reorder level**.
 - Barcodes: auto-generated (`AV00100001…`) for unbranded items during purchase entry, or the supplier's barcode for branded items. Label printing for several sticker sizes.
 
+**Barcode management**
+- *Track barcode*: scan, type or use the camera to see the item, prices, discount and GST, stock at every outlet and godown, and its full history (purchases, sales, returns, transfers, adjustments) with links to each document.
+- *All barcodes*: every item with outlet-wise stock. *Print labels*: pick individual variants with a quantity for each.
+
 **Purchases & stock**
 - Purchase entry with scan/new-product, supplier invoice **PDF upload**, payments and dues. Stock is added automatically.
-- Stock per store and godown, manual adjustments, full stock ledger, low-stock list.
+- Stock page: one row per item, including new products with zero stock, with a column for each store and godown, a total, and a category › sub-category panel with piece counts. Tap a quantity to adjust it. Low-stock list and full movement ledger.
 - **Godown → store transfers**: operators request them, Manager/Admin approve them (stock moves only on approval).
 
 **Billing (POS)**
+- **Customer mobile number is required on every bill.**
+- Product search lists every variant separately (size, colour, barcode, price, discount %, GST %, stock here and at other outlets). Each bill line shows its discount and GST %; totals show the CGST/SGST rate.
 - USB scanner / camera scan / search, B2C & B2B (wholesale price, GSTIN, IGST for inter-state), salesperson per bill or per item.
 - Discounts: item discount, **customer-specific discount**, **promo code**. Admin chooses "either one" or "both".
 - GST: admin-controlled tax classes and slabs, price-inclusive (backward) or exclusive (forward) calculation, CGST+SGST / IGST, round-off. Each store has its own GSTIN and invoice series (`AVR1/26-27/00001`).

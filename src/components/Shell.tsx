@@ -27,7 +27,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { href: "/inventory", label: "Stock", icon: Boxes, perm: "inventory.view" },
     { href: "/transfers", label: "Stock Transfers", icon: ArrowLeftRight, perm: ["transfers.request", "transfers.approve"] },
     { href: "/purchases", label: "Purchases", icon: ShoppingBag, perm: "purchases.view" },
-    { href: "/barcodes", label: "Barcode Labels", icon: Barcode, perm: "products.manage" },
+    { href: "/barcodes", label: "Barcode Management", icon: Barcode, perm: "inventory.view" },
   ] },
   { group: "Parties", items: [
     { href: "/customers", label: "Customers", icon: Users, perm: "customers.manage" },

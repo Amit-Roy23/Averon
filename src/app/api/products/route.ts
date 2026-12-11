@@ -5,9 +5,10 @@ import { prepareProduct } from "@/lib/validators";
 import { nextBarcode } from "@/lib/counters";
 import { getSettings } from "@/lib/settings";
 import { applyStock } from "@/lib/stock";
-import { serializeProduct } from "@/lib/catalog";
+import { serializeProduct, taxInfoFor } from "@/lib/catalog";
+import { visibleStockLocations, gstRateAt } from "@/lib/inventory";
 
-export const GET = route(async ({ req }) => {
+export const GET = route(async ({ req, user }) => {
   const sp = req.nextUrl.searchParams;
   const q = sp.get("q")?.trim();
   const f: Record<string, unknown> = {};
@@ -32,11 +33,32 @@ export const GET = route(async ({ req }) => {
   if (loc && loc !== "all") match.location = new Types.ObjectId(loc);
   const st = await Stock.aggregate([{ $match: match }, { $group: { _id: "$variant", qty: { $sum: "$qty" } } }]);
   const sm = new Map(st.map((s) => [String(s._id), s.qty]));
+  // ?detail=1 (billing search): GST rate per variant and stock at every visible outlet
+  const detail = sp.get("detail") === "1";
+  const tax = detail ? await taxInfoFor(items) : null;
+  const elsewhere = new Map<string, { location: string; name: string; qty: number }[]>();
+  if (detail) {
+    const vis = await visibleStockLocations(user);
+    const names = new Map(vis.map((l) => [l._id, l.name]));
+    const rows = await Stock.find({ product: { $in: items.map((p) => p._id) }, location: { $in: vis.map((l) => l._id) }, qty: { $gt: 0 } }).lean();
+    for (const r of rows) {
+      if (loc && String(r.location) === loc) continue;
+      const k = String(r.variant);
+      elsewhere.set(k, [...(elsewhere.get(k) || []), { location: String(r.location), name: names.get(String(r.location)) || "", qty: r.qty }]);
+    }
+  }
   return {
     total, page, limit,
     products: items.map((p) => {
       const sp = serializeProduct(p);
-      sp.variants = sp.variants.map((v: Record<string, unknown>) => ({ ...v, stock: sm.get(String(v._id)) || 0 }));
+      const t = tax?.get(String(p._id));
+      sp.variants = sp.variants.map((v: Record<string, any>) => ({ // eslint-disable-line @typescript-eslint/no-explicit-any
+        ...v, stock: sm.get(String(v._id)) || 0,
+        ...(detail ? {
+          gstRate: t ? gstRateAt(t.slabs, (v.retailPrice || v.mrp || 0) * (1 - (v.discountPct || 0) / 100), p.taxInclusive !== false) : 0,
+          elsewhere: elsewhere.get(String(v._id)) || [],
+        } : {}),
+      }));
       return { ...sp, stock: sp.variants.reduce((s: number, v: { stock: number }) => s + v.stock, 0) };
     }),
   };

@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { route, body, assertLocation, locationFilter, escapeRegex } from "@/lib/api";
+import { route, body, assertLocation, locationFilter, escapeRegex, bad } from "@/lib/api";
 import { Sale, Promo } from "@/models";
 import { buildSale, redeemCreditNote, type SaleInput } from "@/lib/sales";
 import { nextDocNumber } from "@/lib/counters";
@@ -30,6 +30,7 @@ export const GET = route(async ({ req, user }) => {
 export const POST = route(async ({ req, user }) => {
   const d = await body<SaleInput>(req);
   assertLocation(user, d.location);
+  if (String(d.customer?.phone || "").replace(/\D/g, "").length < 10) throw bad("Customer mobile number is required for every bill");
   const b = await buildSale(d, user);
   const _id = new Types.ObjectId();
   const number = await nextDocNumber("INV", b.loc.invoicePrefix || b.loc.code);

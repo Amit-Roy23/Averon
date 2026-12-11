@@ -2,7 +2,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Copy, Trash2, Wand2 } from "lucide-react";
-import { Button, Field, Input, Select, Toggle, useToast } from "./ui";
+import { clsx } from "clsx";
+import { Badge, Button, Field, Input, Select, Toggle, useToast } from "./ui";
 import { useSession } from "./session";
 import { api, useApi } from "@/lib/client";
 
@@ -24,6 +25,14 @@ function AttrInput({ def, value, onChange }: { def: any; value: string; onChange
   return <Input type={def.type === "number" ? "number" : "text"} value={value || ""} onChange={(e) => onChange(e.target.value)} />;
 }
 
+function StepTitle({ n, children, className }: { n: number; children: React.ReactNode; className?: string }) {
+  return (
+    <h3 className={clsx("mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-gold-600", className)}>
+      <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-700 text-xs text-white">{n}</span>{children}
+    </h3>
+  );
+}
+
 export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { initial?: any; onSaved: (p: any) => void; defaultBarcode?: string; compact?: boolean }) {
   const { toast } = useToast();
   const { locations, activeLoc } = useSession();
@@ -41,7 +50,7 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
   const [opening, setOpening] = useState<{ location: string; qty: Record<number, string> }>({ location: activeLoc?._id || "", qty: {} });
   const [saving, setSaving] = useState(false);
 
-  const all = cats?.categories || [];
+  const all = (cats?.categories || []).filter((c) => c.active !== false || c._id === f.category || c._id === f.subcategory);
   const tops = all.filter((c) => !c.parent);
   const subs = all.filter((c) => String(c.parent) === String(f.category));
   const cat = all.find((c) => c._id === f.category);
@@ -49,14 +58,37 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
   const defs = useMemo(() => [...(cat?.attributes || []), ...(sub?.attributes || [])], [cat, sub]);
   const productDefs = defs.filter((d) => !d.variant);
   const variantDefs = defs.filter((d) => d.variant);
-  useEffect(() => { if (f.subcategory && !subs.some((s) => s._id === f.subcategory)) setF((x) => ({ ...x, subcategory: "" })); }, [f.category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const quickDef = variantDefs.find((d) => d.type === "select" && d.options?.length);
+  useEffect(() => { if (f.subcategory && cats && !subs.some((s) => s._id === f.subcategory)) setF((x) => ({ ...x, subcategory: "" })); }, [f.category]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setV = (i: number, patch: Partial<Variant>) => setVariants((vs) => vs.map((v, j) => (j === i ? { ...v, ...patch } : v)));
+  const chooseCategory = (c: any) => setF((x) => ({ ...x, category: c._id, subcategory: "", branded: initial?._id || defaultBarcode ? x.branded : !!c.branded }));
+
+  // suggested name from sub-category + product attributes + category, e.g. "Banarasi Silk Zari Saree"
+  const singular = (n?: string) => (n || "").replace(/ies$/i, "y").replace(/([^s])s$/i, "$1");
+  const suggestion = [...new Set([sub?.name, ...productDefs.filter((d) => d.type !== "color" && d.type !== "number").map((d) => f.attrs[d.key]), f.branded ? f.brand : ""].filter(Boolean))]
+    .join(" ").concat(cat ? ` ${singular(cat.name)}` : "").trim();
+
+  function toggleQuick(opt: string) {
+    if (!quickDef) return;
+    const k = quickDef.key;
+    const idx = variants.findIndex((v) => v.attrs[k] === opt);
+    if (idx >= 0) {
+      if (variants[idx]._id) return toast("This variant is already saved: mark it inactive instead", "info");
+      if (variants.length === 1) return setV(0, { attrs: { ...variants[0].attrs, [k]: "" } });
+      return setVariants(variants.filter((_, j) => j !== idx));
+    }
+    const blank = variants.findIndex((v) => !v._id && !v.attrs[k]);
+    if (blank >= 0) return setV(blank, { attrs: { ...variants[blank].attrs, [k]: opt } });
+    const last = variants.at(-1);
+    setVariants([...variants, { ...blankVariant(), attrs: { ...(last?.attrs || {}), [k]: opt }, mrp: last?.mrp || "", retailPrice: last?.retailPrice || "", wholesalePrice: last?.wholesalePrice || "", discountPct: last?.discountPct || "", costPrice: last?.costPrice || "" }]);
+  }
+  const addVariant = () => { const l = variants.at(-1); setVariants([...variants, { ...blankVariant(), mrp: l?.mrp || "", retailPrice: l?.retailPrice || "", wholesalePrice: l?.wholesalePrice || "", discountPct: l?.discountPct || "", costPrice: l?.costPrice || "" }]); };
 
   async function save() {
     setSaving(true);
     try {
-      const body: any = { ...f, variants, reorderLevel: Number(f.reorderLevel) || 0 };
+      const body: any = { ...f, name: f.name.trim() || suggestion, variants, reorderLevel: Number(f.reorderLevel) || 0 };
       if (!initial && opening.location && Object.values(opening.qty).some((q) => Number(q) > 0)) body.openingStock = opening;
       const r = initial?._id ? await api(`/api/products/${initial._id}`, { method: "PUT", body }) : await api("/api/products", { body });
       toast(initial?._id ? "Product updated" : "Product created");
@@ -66,48 +98,74 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
   }
 
   const grid = compact ? "grid gap-3 sm:grid-cols-2" : "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
+
+  // ---- step 1: choose the category; the rest of the form follows its attributes
+  if (!cat) return (
+    <div className="space-y-4">
+      <StepTitle n={1}>What are you adding?</StepTitle>
+      {!cats ? <p className="text-sm text-ink-500">Loading categories…</p> : !tops.length ? <p className="text-sm text-ink-500">No categories yet. Create them in Categories &amp; Attributes first.</p> : (
+        <div className={clsx("grid gap-3", compact ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3")}>
+          {tops.map((c) => (
+            <button key={c._id} type="button" onClick={() => chooseCategory(c)} className="rounded-2xl border border-cream-300 bg-white p-4 text-left transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lift">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-display text-xl font-semibold text-brand-800">{c.name}</span>
+                {c.branded && <Badge tone="blue">Branded</Badge>}
+              </div>
+              <div className="mt-1 text-xs text-ink-500">{(c.attributes || []).map((a: any) => a.label).join(" · ") || "No attributes"}</div>
+              <div className="mt-2 text-[11px] text-ink-400">{all.filter((x) => String(x.parent) === c._id).map((x) => x.name).join(", ")}</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-6">
-      <section>
-        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gold-600">Basic details</h3>
-        <div className={grid}>
-          <Field label="Product name" required className="sm:col-span-2 lg:col-span-1"><Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Banarasi Katan Silk Saree" /></Field>
-          <Field label="Article / design no."><Input value={f.articleNo} onChange={(e) => setF({ ...f, articleNo: e.target.value })} /></Field>
-          <Field label="Brand"><Input value={f.brand} onChange={(e) => setF({ ...f, brand: e.target.value })} /></Field>
-          <Field label="Category" required><Select value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}><option value="">Select…</option>{tops.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}</Select></Field>
-          <Field label="Sub-category"><Select value={f.subcategory} onChange={(e) => setF({ ...f, subcategory: e.target.value })} disabled={!subs.length}><option value="">—</option>{subs.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}</Select></Field>
-          <div className="flex items-end pb-2"><Toggle checked={f.branded} onChange={(v) => setF({ ...f, branded: v })} label="Branded product" description="Uses the supplier's barcode" /></div>
+      <section className="rounded-2xl border border-cream-300 bg-cream-50/70 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm"><span className="text-ink-500">Category</span> <b className="text-brand-800">{cat.name}</b>{sub && <> › <b className="text-brand-800">{sub.name}</b></>}</div>
+          <button type="button" className="text-sm font-medium text-brand-700 hover:underline" onClick={() => setF({ ...f, category: "", subcategory: "", attrs: {} })}>Change category</button>
         </div>
+        {subs.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {subs.map((x) => (
+              <button key={x._id} type="button" onClick={() => setF({ ...f, subcategory: f.subcategory === x._id ? "" : x._id })}
+                className={clsx("rounded-full border px-3 py-1 text-sm transition", f.subcategory === x._id ? "border-brand-700 bg-brand-700 text-white" : "border-cream-300 bg-white hover:border-brand-300")}>{x.name}</button>
+            ))}
+          </div>
+        )}
       </section>
 
-      {productDefs.length > 0 && (
-        <section>
-          <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gold-600">{cat?.name} attributes</h3>
-          <div className={grid}>
-            {productDefs.map((d) => <Field key={d.key} label={d.label} required={d.required}><AttrInput def={d} value={f.attrs[d.key]} onChange={(v) => setF({ ...f, attrs: { ...f.attrs, [d.key]: v } })} /></Field>)}
-          </div>
-        </section>
-      )}
-
       <section>
-        <h3 className="mb-3 text-sm font-semibold uppercase tracking-wider text-gold-600">GST &amp; stock</h3>
+        <StepTitle n={1}>{singular(cat.name)} details</StepTitle>
         <div className={grid}>
-          <Field label="GST class" hint={!f.taxClass ? `From category: ${cat?.taxClass?.name || "—"}` : undefined}>
-            <Select value={f.taxClass} onChange={(e) => setF({ ...f, taxClass: e.target.value })}><option value="">Use category GST</option>{tax?.taxClasses.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</Select>
+          {productDefs.map((d) => <Field key={d.key} label={d.label} required={d.required}><AttrInput def={d} value={f.attrs[d.key]} onChange={(v) => setF({ ...f, attrs: { ...f.attrs, [d.key]: v } })} /></Field>)}
+          <div className="flex items-end pb-2"><Toggle checked={f.branded} onChange={(v) => setF({ ...f, branded: v })} label="Branded product" description="Uses the supplier's barcode" /></div>
+          {f.branded && <Field label="Brand"><Input value={f.brand} onChange={(e) => setF({ ...f, brand: e.target.value })} placeholder="e.g. Jockey, Lux" /></Field>}
+          <Field label="Article / design no."><Input value={f.articleNo} onChange={(e) => setF({ ...f, articleNo: e.target.value })} /></Field>
+          <Field label="Product name" required={!suggestion} className="sm:col-span-2 lg:col-span-1" hint={!f.name && suggestion ? <button type="button" className="text-brand-700 hover:underline" onClick={() => setF({ ...f, name: suggestion })}>Use “{suggestion}”</button> : undefined}>
+            <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder={suggestion || "Product name"} />
           </Field>
-          <Field label="HSN code" hint={!f.hsn && cat?.hsn ? `From category: ${cat.hsn}` : undefined}><Input value={f.hsn} onChange={(e) => setF({ ...f, hsn: e.target.value })} /></Field>
-          <Field label="Reorder level" hint="Alert when stock at a location falls to this"><Input type="number" min={0} value={f.reorderLevel} onChange={(e) => setF({ ...f, reorderLevel: e.target.value })} /></Field>
-          <div className="sm:col-span-2 lg:col-span-3"><Toggle checked={f.taxInclusive} onChange={(v) => setF({ ...f, taxInclusive: v })} label="Selling price includes GST (MRP based – backward calculation)" description="Turn off when GST should be added on top of the price (forward calculation)." /></div>
-          {initial?._id && <div className="sm:col-span-2 lg:col-span-3"><Toggle checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Active" description="Inactive products cannot be billed" /></div>}
         </div>
       </section>
 
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-gold-600">Variants, barcodes &amp; pricing</h3>
-          <Button size="sm" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={() => setVariants([...variants, { ...blankVariant(), mrp: variants.at(-1)?.mrp || "", retailPrice: variants.at(-1)?.retailPrice || "", wholesalePrice: variants.at(-1)?.wholesalePrice || "", costPrice: variants.at(-1)?.costPrice || "" }])}>Add variant</Button>
+          <StepTitle n={2} className="mb-0">{variantDefs.length ? `${variantDefs.filter((d) => d.type !== "color").map((d) => d.label).join(" / ")}, barcode & price` : "Barcode & price"}</StepTitle>
+          <Button size="sm" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={addVariant}>Add variant</Button>
         </div>
-        {!f.branded && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500"><Wand2 className="h-3.5 w-3.5" />Leave barcode empty — a unique barcode will be generated automatically.</p>}
+        {quickDef && (
+          <div className="mb-3 rounded-2xl border border-dashed border-cream-300 p-3">
+            <div className="mb-2 text-xs font-medium text-ink-500">Quick add by {quickDef.label.toLowerCase()}: each one becomes a separate item with its own barcode</div>
+            <div className="flex flex-wrap gap-1.5">
+              {quickDef.options.map((o: string) => { const on = variants.some((v) => v.attrs[quickDef.key] === o); return (
+                <button key={o} type="button" onClick={() => toggleQuick(o)} className={clsx("min-w-10 rounded-lg border px-2.5 py-1 text-sm transition", on ? "border-brand-700 bg-brand-700 text-white" : "border-cream-300 bg-white hover:border-brand-300")}>{o}</button>
+              ); })}
+            </div>
+          </div>
+        )}
+        {!f.branded && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500"><Wand2 className="h-3.5 w-3.5" />Leave barcode empty: a unique barcode is generated for each variant.</p>}
         <div className="space-y-3">
           {variants.map((v, i) => (
             <div key={v._id || i} className="rounded-2xl border border-cream-300 bg-cream-50/60 p-3">
@@ -139,6 +197,19 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
             </Select>
           </Field>
         )}
+      </section>
+
+      <section>
+        <StepTitle n={3}>GST &amp; reorder level</StepTitle>
+        <div className={grid}>
+          <Field label="GST class" hint={!f.taxClass ? `From category: ${cat?.taxClass?.name || "—"}` : undefined}>
+            <Select value={f.taxClass} onChange={(e) => setF({ ...f, taxClass: e.target.value })}><option value="">Use category GST</option>{tax?.taxClasses.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</Select>
+          </Field>
+          <Field label="HSN code" hint={!f.hsn && cat?.hsn ? `From category: ${cat.hsn}` : undefined}><Input value={f.hsn} onChange={(e) => setF({ ...f, hsn: e.target.value })} /></Field>
+          <Field label="Reorder level" hint="Alert when stock at a location falls to this"><Input type="number" min={0} value={f.reorderLevel} onChange={(e) => setF({ ...f, reorderLevel: e.target.value })} /></Field>
+          <div className="sm:col-span-2 lg:col-span-3"><Toggle checked={f.taxInclusive} onChange={(v) => setF({ ...f, taxInclusive: v })} label="Selling price includes GST (MRP based – backward calculation)" description="Turn off when GST should be added on top of the price (forward calculation)." /></div>
+          {initial?._id && <div className="sm:col-span-2 lg:col-span-3"><Toggle checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Active" description="Inactive products cannot be billed" /></div>}
+        </div>
       </section>
 
       <div className="flex justify-end gap-2 border-t border-cream-200 pt-4">

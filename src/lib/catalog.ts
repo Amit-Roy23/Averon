@@ -9,6 +9,8 @@ export const mapToObj = (m: unknown): Record<string, string> =>
 
 /** Resolve GST slabs and HSN for products (product → subcategory → category). */
 export async function taxInfoFor(products: AnyDoc[]) {
+  const idOf = (x: unknown) => (x && typeof x === "object" && "_id" in (x as AnyDoc) ? String((x as AnyDoc)._id) : x ? String(x) : "");
+  products = products.map((p) => ({ ...p, category: idOf(p.category), subcategory: idOf(p.subcategory) || undefined, taxClass: idOf(p.taxClass) || undefined }));
   const catIds = new Set<string>(), taxIds = new Set<string>();
   for (const p of products) { if (p.category) catIds.add(String(p.category)); if (p.subcategory) catIds.add(String(p.subcategory)); if (p.taxClass) taxIds.add(String(p.taxClass)); }
   const cats = await Category.find({ _id: { $in: [...catIds] } }).lean();

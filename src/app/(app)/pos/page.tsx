@@ -7,7 +7,7 @@ import {
   ShieldCheck, ChevronRight, Building2, PackageSearch, Loader2, RotateCcw,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { Badge, Button, Empty, Field, Input, Loading, Modal, Segmented, Select, useDebounced, useToast, Textarea } from "@/components/ui";
+import { Badge, Button, Empty, Field, Input, Loading, Modal, Segmented, Select, useDebounced, useToast, Textarea, useClickOutside } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { CameraScanner } from "@/components/BarcodeScanner";
 import { DocumentView } from "@/components/invoice/DocumentView";
@@ -84,13 +84,13 @@ function PosInner() {
     });
   }, [toast]);
 
-  const lookup = useCallback(async (code: string) => {
+  const lookup = useCallback(async (code: string, fromSearch = false) => {
     code = code.trim();
     if (!code) return;
     setScanBusy(true);
     try { addVariant(await api(`/api/products/lookup?barcode=${encodeURIComponent(code)}&location=${location}`)); setScan(""); }
     catch (e) { toast((e as Error).message, "error"); }
-    finally { setScanBusy(false); scanRef.current?.focus(); }
+    finally { setScanBusy(false); if (!fromSearch) scanRef.current?.focus(); }
   }, [addVariant, location, toast]);
 
   // ---------- customer lookup by phone ----------
@@ -138,6 +138,7 @@ function PosInner() {
     interState, customerDiscountPct: customer.discountPct || 0, promo, discountMode: settings?.discountMode || "both",
   }), [cart, saleType, interState, customer.discountPct, promo, settings?.discountMode]);
   const grand = bill.totals.grandTotal;
+  const gstRates = [...new Set(bill.lines.map((l) => l.gstRate))].sort((a, b) => a - b);
   const cnAmt = cn ? Math.min(cn.amount, cn.balance, grand) : (editing?.creditNoteApplied?.amount || 0);
   const due = round2(grand - cnAmt);
   const paid = round2(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0));
@@ -149,6 +150,7 @@ function PosInner() {
     if (autoFill.current && payments.length === 1) setPayments((p) => [{ ...p[0], amount: due > 0 ? String(due) : "" }]);
   }, [due]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const focusPhone = () => { if (window.matchMedia("(max-width: 1023px)").matches) setCheckout(true); setTimeout(() => phoneRef.current?.focus(), 80); };
   const setQty = (key: string, qty: number) => setCart((c) => c.map((x) => (x.key === key ? { ...x, qty: Math.max(1, qty) } : x)));
   const remove = (key: string) => setCart((c) => c.filter((x) => x.key !== key));
 
@@ -168,8 +170,9 @@ function PosInner() {
     if (!location) return toast("Select a store first", "error");
     if (!cart.length) return toast("Add items to the bill", "error");
     if (saleType === "b2b" && !GSTIN_RE.test(customer.gstin || "")) return toast("Enter a valid customer GSTIN for a B2B invoice", "error");
-    if (customer.phone && customer.phone.replace(/\D/g, "").length !== 10) return toast("Enter a valid 10-digit mobile number", "error");
-    if (customer.phone && !customer.name.trim()) return toast("Enter the customer name", "error");
+    const phoneOk = customer.phone.replace(/\D/g, "").length >= 10;
+    if (!phoneOk && !(editing && !editing.customerSnapshot?.phone)) { focusPhone(); return toast("Customer mobile number is required for every bill", "error"); }
+    if (customer.phone && !customer.name.trim()) { focusPhone(); return toast("Enter the customer name", "error"); }
     if (paid + 0.001 < due) return toast(`Collect ${inr(due - paid)} more`, "error");
     const payload = {
       location, saleType, customer: customer.phone ? customer : null, salesperson: salesperson || null,
@@ -220,7 +223,7 @@ function PosInner() {
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="relative col-span-2">
-            <Input ref={phoneRef} inputMode="tel" placeholder="Mobile number (F4)" value={customer.phone}
+            <Input ref={phoneRef} inputMode="tel" placeholder="Customer mobile number * (F4)" value={customer.phone}
               onChange={(e) => setCustomer({ ...emptyCustomer, phone: e.target.value.replace(/[^\d+]/g, "").slice(0, 13), gstin: saleType === "b2b" ? customer.gstin : "" })} />
             {custLoading && <Loader2 className="absolute right-3 top-3 h-4 w-4 animate-spin text-ink-400" />}
             {custFound && <Badge tone="green" className="absolute right-2 top-2.5">Existing</Badge>}
@@ -240,7 +243,7 @@ function PosInner() {
           )}
         </div>
         {!!customer.discountPct && <p className="mt-2 flex items-center gap-1 text-xs font-medium text-emerald-700"><BadgePercent className="h-3.5 w-3.5" />Special customer discount {customer.discountPct}%</p>}
-        {!customer.phone && <p className="mt-2 text-xs text-ink-500">Leave empty for a walk-in customer. Mobile is needed for WhatsApp invoice & credit notes.</p>}
+        {customer.phone.replace(/\D/g, "").length < 10 && <p className="mt-2 text-xs font-medium text-brand-700">Mobile number is required for every bill. It is used for the WhatsApp invoice, credit notes and customer history.</p>}
       </section>
 
       {/* Salesperson */}
@@ -285,11 +288,15 @@ function PosInner() {
       <section className="rounded-2xl border border-cream-300 bg-white p-4 text-sm">
         <dl className="space-y-1.5">
           <Row label={`Gross (${bill.totals.qty} pcs)`} value={inr(bill.totals.gross)} />
+          {bill.totals.itemDiscount + bill.totals.customerDiscount + bill.totals.promoDiscount === 0 && <Row label="Discount" value={inr(0)} />}
           {bill.totals.itemDiscount > 0 && <Row label="Item discount" value={`– ${inr(bill.totals.itemDiscount)}`} tone="green" />}
           {bill.totals.customerDiscount > 0 && <Row label={`Customer discount (${customer.discountPct}%)`} value={`– ${inr(bill.totals.customerDiscount)}`} tone="green" />}
           {bill.totals.promoDiscount > 0 && <Row label={`Promo ${promo?.code}`} value={`– ${inr(bill.totals.promoDiscount)}`} tone="green" />}
           <Row label="Taxable value" value={inr(bill.totals.taxable)} />
-          {interState ? <Row label="IGST" value={inr(bill.totals.igst)} /> : <><Row label="CGST" value={inr(bill.totals.cgst)} /><Row label="SGST" value={inr(bill.totals.sgst)} /></>}
+          {interState ? <Row label={`IGST${gstRates.length === 1 ? ` @ ${gstRates[0]}%` : ""}`} value={inr(bill.totals.igst)} />
+            : <><Row label={`CGST${gstRates.length === 1 ? ` @ ${gstRates[0] / 2}%` : ""}`} value={inr(bill.totals.cgst)} /><Row label={`SGST${gstRates.length === 1 ? ` @ ${gstRates[0] / 2}%` : ""}`} value={inr(bill.totals.sgst)} /></>}
+          {gstRates.length > 1 && <Row label={`GST (${gstRates.map((r) => `${r}%`).join(", ")})`} value={inr(bill.totals.tax)} />}
+          {bill.totals.itemDiscount + bill.totals.customerDiscount + bill.totals.promoDiscount > 0 && <Row label="You save" value={inr(bill.totals.itemDiscount + bill.totals.customerDiscount + bill.totals.promoDiscount)} tone="green" />}
           {!!bill.totals.roundOff && <Row label="Round off" value={num(bill.totals.roundOff)} />}
         </dl>
         <div className="gold-rule my-3" />
@@ -352,7 +359,7 @@ function PosInner() {
             </div>
             <Button type="button" variant="outline" size="icon" className="h-12 w-12" onClick={() => setCamera(true)} aria-label="Camera"><Camera className="h-5 w-5" /></Button>
           </form>
-          <ProductSearch location={location} value={search} onChange={setSearch} onPick={(r) => { lookup(r.variant.barcode); setSearch(""); }} />
+          <ProductSearch location={location} value={search} onChange={setSearch} inCart={Object.fromEntries(cart.map((c) => [c.variant, c.qty]))} onPick={(r) => lookup(r.variant.barcode, true)} />
         </div>
 
         {/* Cart */}
@@ -377,17 +384,24 @@ function PosInner() {
                           <div className="truncate text-xs text-ink-500">{[attrLine(c.attrs), c.barcode].filter(Boolean).join(" · ")}</div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="text-ink-700">{inr(price)}</span>
-                            {c.mrp > price && <span className="text-ink-400 line-through">{inr(c.mrp)}</span>}
-                            {c.discountPct > 0 && <Badge tone="green">{c.discountPct}% off</Badge>}
-                            <Badge tone="gray">GST {line?.gstRate ?? "–"}%</Badge>
+                            {c.mrp > price && <span className="text-ink-400 line-through">MRP {inr(c.mrp)}</span>}
                             {c.qty > c.stock && <Badge tone="red">Stock {c.stock}</Badge>}
                           </div>
+                          {line && (
+                            <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] sm:flex sm:flex-wrap">
+                              <span className={clsx("rounded-lg px-2 py-1", line.lineDiscount + line.billDiscount > 0 ? "bg-emerald-50 text-emerald-800" : "bg-cream-100 text-ink-500")}>
+                                Discount {c.discountPct > 0 ? `${c.discountPct}% ` : ""}<b>{line.lineDiscount + line.billDiscount > 0 ? `– ${inr(round2(line.lineDiscount + line.billDiscount))}` : "nil"}</b>
+                                {line.billDiscount > 0 && <span className="text-emerald-700"> (incl. bill disc. {inr(line.billDiscount)})</span>}
+                              </span>
+                              <span className="rounded-lg bg-sky-50 px-2 py-1 text-sky-800">GST <b>{line.gstRate}%</b> · {inr(line.tax)} <span className="text-sky-700">({c.taxInclusive ? "incl." : "extra"})</span></span>
+                            </div>
+                          )}
                         </div>
                         <button onClick={() => remove(c.key)} className="rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600 sm:hidden"><Trash2 className="h-4 w-4" /></button>
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-3 sm:justify-end">
-                      <Select className="h-9 w-[150px] py-1 text-xs" value={c.salesperson} onChange={(e) => setCart(cart.map((x) => (x.key === c.key ? { ...x, salesperson: e.target.value } : x)))}>
+                      <Select className="h-9 w-[120px] py-1 text-xs sm:w-[150px]" value={c.salesperson} onChange={(e) => setCart(cart.map((x) => (x.key === c.key ? { ...x, salesperson: e.target.value } : x)))}>
                         <option value="">Salesperson: bill</option>
                         {salespeople.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
                       </Select>
@@ -396,7 +410,7 @@ function PosInner() {
                         <input className="w-10 bg-transparent text-center text-sm font-semibold outline-none" inputMode="numeric" value={c.qty} onChange={(e) => setQty(c.key, Number(e.target.value.replace(/\D/g, "")) || 1)} />
                         <button className="p-2 text-ink-700 hover:bg-cream-100" onClick={() => setQty(c.key, c.qty + 1)}><Plus className="h-4 w-4" /></button>
                       </div>
-                      <div className="w-24 text-right font-semibold">{inr(line?.total || 0)}</div>
+                      <div className="w-[5.5rem] text-right font-semibold sm:w-24">{inr(line?.total || 0)}</div>
                       <button onClick={() => remove(c.key)} className="hidden rounded-lg p-1.5 text-ink-400 hover:bg-red-50 hover:text-red-600 sm:block"><Trash2 className="h-4 w-4" /></button>
                     </div>
                   </li>
@@ -442,24 +456,65 @@ function Row({ label, value, tone }: { label: string; value: string; tone?: "gre
   return <div className="flex justify-between"><dt className="text-ink-500">{label}</dt><dd className={clsx("font-medium", tone === "green" && "text-emerald-700")}>{value}</dd></div>;
 }
 
-function ProductSearch({ location, value, onChange, onPick }: { location: string; value: string; onChange: (v: string) => void; onPick: (r: any) => void }) {
+function ProductSearch({ location, value, onChange, onPick, inCart }: { location: string; value: string; onChange: (v: string) => void; onPick: (r: any) => void; inCart: Record<string, number> }) {
   const q = useDebounced(value, 250);
-  const { data, isLoading } = useApi<{ products: any[] }>(q.length >= 2 ? `/api/products?q=${encodeURIComponent(q)}&location=${location}&limit=12` : null);
+  const { data, isLoading } = useApi<{ products: any[] }>(q.length >= 2 ? `/api/products?q=${encodeURIComponent(q)}&location=${location}&limit=20&detail=1` : null);
+  const box = useClickOutside(() => value && onChange(""));
+  const products = (data?.products || []).map((p) => ({ ...p, variants: p.variants.filter((v: any) => v.active !== false) })).filter((p) => p.variants.length);
   return (
-    <div className="relative mt-2">
+    <div ref={box} className="relative mt-2">
       <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
-      <input className="input pl-10" placeholder="Search product by name, article no. or brand" value={value} onChange={(e) => onChange(e.target.value)} />
+      <input className="input pl-10" placeholder="Search product by name, article no. or brand" value={value} onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onChange("")} />
       {q.length >= 2 && value && (
-        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-2xl border border-cream-300 bg-white p-1 shadow-lift">
-          {isLoading ? <div className="p-4 text-sm text-ink-500">Searching…</div> : !data?.products.length ? (
+        <div className="absolute inset-x-0 top-full z-30 mt-1 max-h-[26rem] overflow-y-auto rounded-2xl border border-cream-300 bg-white shadow-lift">
+          {isLoading ? <div className="p-4 text-sm text-ink-500">Searching…</div> : !products.length ? (
             <div className="flex items-center gap-2 p-4 text-sm text-ink-500"><PackageSearch className="h-4 w-4" />No products found</div>
-          ) : data.products.flatMap((p) => p.variants.filter((v: any) => v.active !== false).map((v: any) => (
-            <button key={v._id} onClick={() => onPick({ product: p, variant: v })}
-              className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-cream-100">
-              <span className="min-w-0"><span className="block truncate font-medium">{p.name}</span><span className="block truncate text-xs text-ink-500">{[attrLine(v.attrs), v.barcode, p.articleNo].filter(Boolean).join(" · ")}</span></span>
-              <span className="shrink-0 text-right"><span className="block text-sm font-semibold">{inr(v.retailPrice)}</span><span className={clsx("block text-xs", v.stock > 0 ? "text-emerald-700" : "text-red-600")}>Stock {v.stock}</span></span>
-            </button>
-          )))}
+          ) : (
+            <>
+              <div className="sticky top-0 z-10 flex items-center justify-between border-b border-cream-200 bg-white/95 px-3 py-2 text-xs text-ink-500 backdrop-blur">
+                <span>{products.length} product{products.length > 1 ? "s" : ""} · {products.reduce((a, p) => a + p.variants.length, 0)} items · tap an item to add it</span>
+                <button className="font-medium text-brand-700 hover:underline" onClick={() => onChange("")}>Done</button>
+              </div>
+              {products.map((p) => (
+                <div key={p._id} className="border-b border-cream-200 p-2 last:border-0">
+                  <div className="flex items-baseline justify-between gap-2 px-1.5 pb-1">
+                    <span className="min-w-0 truncate font-semibold text-ink-900">{p.name}</span>
+                    <span className="shrink-0 text-[11px] text-ink-500">{[p.articleNo, p.brand, p.variants.length > 1 ? `${p.variants.length} variants` : ""].filter(Boolean).join(" · ")}</span>
+                  </div>
+                  <div className="space-y-1">
+                    {p.variants.map((v: any) => {
+                      const price = v.retailPrice || v.mrp;
+                      const sell = round2(price * (1 - (v.discountPct || 0) / 100));
+                      const n = inCart[v._id] || 0;
+                      return (
+                        <button key={v._id} onClick={() => onPick({ product: p, variant: v })}
+                          className={clsx("flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left transition", n ? "border-brand-200 bg-brand-50/60" : "border-transparent hover:border-cream-300 hover:bg-cream-50")}>
+                          <span className="min-w-0">
+                            <span className="flex flex-wrap items-center gap-1">
+                              {v.attrs?.colorCode && <span className="h-3 w-3 rounded-full border border-black/10" style={{ background: v.attrs.colorCode }} />}
+                              {attrLine(v.attrs) ? Object.entries(v.attrs).filter(([k, x]) => x && k !== "colorCode").map(([k, x]) => <span key={k} className="rounded-md bg-cream-200 px-1.5 py-0.5 text-xs font-medium text-ink-800">{String(x)}</span>)
+                                : <span className="text-xs text-ink-500">Standard</span>}
+                              {n > 0 && <Badge tone="gold">In bill × {n}</Badge>}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[11px] text-ink-500">
+                              {v.barcode} · <span className={v.discountPct > 0 ? "text-emerald-700" : ""}>Disc {v.discountPct || 0}%</span> · GST {v.gstRate ?? "–"}%
+                              {v.elsewhere?.length > 0 && <> · {v.elsewhere.map((e: any) => `${e.name}: ${e.qty}`).join(", ")}</>}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-right">
+                            <span className="block text-sm font-semibold">{inr(sell)}</span>
+                            {sell < (v.mrp || 0) && <span className="block text-[11px] text-ink-400 line-through">{inr(v.mrp)}</span>}
+                            <span className={clsx("block text-xs", v.stock > 0 ? "text-emerald-700" : "text-red-600")}>Here: {v.stock}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>

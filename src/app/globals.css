@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-brand-50: #fdf3f4;
+  --color-brand-100: #f9e1e4;
+  --color-brand-200: #f1c2c9;
+  --color-brand-300: #e294a0;
+  --color-brand-400: #c95c6f;
+  --color-brand-500: #a83149;
+  --color-brand-600: #8e1b30;
+  --color-brand-700: #7a1426;
+  --color-brand-800: #5c0f1d;
+  --color-brand-900: #3f0a14;
+  --color-gold-50: #fbf6e9;
+  --color-gold-100: #f5e9c8;
+  --color-gold-200: #ecd596;
+  --color-gold-300: #e0bd66;
+  --color-gold-400: #d1a94a;
+  --color-gold-500: #b88f34;
+  --color-gold-600: #94702a;
+  --color-gold-700: #6f5321;
+  --color-cream-50: #fffdf9;
+  --color-cream-100: #fbf7f0;
+  --color-cream-200: #f4ecdf;
+  --color-cream-300: #e9dcc7;
+  --color-ink-900: #24180f;
+  --color-ink-700: #4a3b2e;
+  --color-ink-500: #7a6a5b;
+  --color-ink-400: #9c8d7e;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), Georgia, serif;
+  --shadow-soft: 0 1px 2px rgb(60 20 20 / 0.04), 0 4px 16px -4px rgb(60 20 20 / 0.08);
+  --shadow-lift: 0 10px 40px -10px rgb(92 15 29 / 0.35);
+}
+
+:root { color-scheme: light; }
+html, body { background: var(--color-cream-100); color: var(--color-ink-900); }
+body { -webkit-font-smoothing: antialiased; }
+* { -webkit-tap-highlight-color: transparent; }
+
+@layer components {
+  .card { @apply rounded-2xl border border-cream-300/70 bg-white shadow-soft; }
+  .input {
+    @apply block w-full rounded-xl border border-cream-300 bg-white px-3.5 py-2.5 text-[15px] text-ink-900 placeholder:text-ink-400
+      outline-none transition focus:border-brand-500 focus:ring-4 focus:ring-brand-100 disabled:bg-cream-100 disabled:text-ink-500;
+  }
+  .label { @apply mb-1.5 block text-[13px] font-medium text-ink-700; }
+  .table-wrap { @apply overflow-x-auto; }
+  .tbl { @apply w-full text-left text-sm; }
+  .tbl thead th { @apply whitespace-nowrap border-b border-cream-300 bg-cream-100/80 px-4 py-3 text-[12px] font-semibold uppercase tracking-wide text-ink-500; }
+  .tbl tbody td { @apply border-b border-cream-200 px-4 py-3 align-middle; }
+  .tbl tbody tr { @apply transition hover:bg-cream-50; }
+  .gold-rule { background: linear-gradient(90deg, transparent, var(--color-gold-400), transparent); height: 1px; }
+}
+
+.brand-gradient { background: radial-gradient(1200px 500px at 0% 0%, #8e1b30 0%, transparent 60%), linear-gradient(135deg, #5c0f1d 0%, #7a1426 55%, #3f0a14 100%); }
+.scrollbar-thin { scrollbar-width: thin; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+@keyframes slide-up { from { transform: translateY(16px); opacity: 0 } to { transform: none; opacity: 1 } }
+@keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+.animate-slide-up { animation: slide-up .22s cubic-bezier(.2,.8,.2,1) both; }
+.animate-fade-in { animation: fade-in .18s ease both; }
+
+/* Printing: only the element marked .print-area is printed */
+@media print {
+  body * { visibility: hidden !important; }
+  .print-area, .print-area * { visibility: visible !important; }
+  .print-area { position: absolute !important; left: 0; top: 0; margin: 0 !important; box-shadow: none !important; transform: none !important; }
+  .no-print { display: none !important; }
+}

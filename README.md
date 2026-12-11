@@ -1,1 +1,78 @@
-# Averon
+# Averon: Boutique Billing & Inventory
+
+Web software for **Averon™ Sarees & Ethnic Wear**. It covers billing (POS), inventory, purchases, multi-store GST, credit notes, WhatsApp invoices and daily reports. It is responsive, so it works on phones, tablets and desktop counters.
+
+**Stack:** Next.js 16 (App Router) · React 19 · TypeScript · Tailwind CSS 4 · MongoDB (Mongoose) · deployable on Vercel.
+
+---
+
+## Deploy on Vercel
+
+1. Push this repository to GitHub and **Import** it in Vercel (framework: Next.js; no build settings needed).
+2. Create a MongoDB database (MongoDB Atlas works well; in *Network Access* allow `0.0.0.0/0` for Vercel).
+3. In Vercel → *Project → Settings → Environment Variables*, add:
+
+| Variable | Required | Notes |
+|---|---|---|
+| `MONGODB_URI` | ✅ | e.g. `mongodb+srv://user:pass@cluster.xxxx.mongodb.net/averon` |
+| `JWT_SECRET` | ✅ | long random string (`openssl rand -hex 32`) |
+| `CRON_SECRET` | recommended | random string; Vercel sends it to the daily-summary cron |
+| `APP_TIMEZONE` | optional | defaults to `Asia/Kolkata` |
+| `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `SMTP_FROM` | optional | e-mail for summaries (can also be set in *Settings → E-mail*) |
+
+4. Deploy, then open the site. The first visit goes to **/setup**, where you create the **Admin** account and the first store. A *Main Godown*, GST classes (Apparel 5%/18% by price, 5/12/18%, Exempt) and starter categories (Sarees, Inner Garments, Blouses with their attributes) are created automatically.
+
+`vercel.json` schedules the daily summary e-mail at **23:00 IST** (`/api/cron/daily-summary`).
+
+## Run locally
+
+```bash
+cp .env.example .env.local   # then fill MONGODB_URI and JWT_SECRET
+npm install
+npm run dev                  # http://localhost:3000
+```
+
+`npm run build` makes a production build; `npm run lint` type-checks.
+
+---
+
+## What's inside
+
+**Roles & access**: Admin → Manager / Accountant → Operators (salesman / sales girl).
+- Admin has full control: stores, users, GST, invoice templates, printers and settings.
+- Manager approves godown transfers and credit-note overrides, and manages stock and purchases.
+- Operators bill, take returns and request transfers **only for the stores assigned to them**. They cannot see other stores' performance, and they cannot alter an invoice after it is generated (view / print / WhatsApp only).
+
+**Catalogue**
+- Dynamic categories and sub-categories. Admin defines each category's attributes (e.g. Saree: fabric, work/design, article; Inner garments: gender, type, brand, size, cup size, color, color code), with required / option lists / "creates a variant".
+- Pricing per variant: MRP, retail, wholesale, discount %, cost, plus a **product-level reorder level**.
+- Barcodes: auto-generated (`AV00100001…`) for unbranded items during purchase entry, or the supplier's barcode for branded items. Label printing for several sticker sizes.
+
+**Purchases & stock**
+- Purchase entry with scan/new-product, supplier invoice **PDF upload**, payments and dues. Stock is added automatically.
+- Stock per store and godown, manual adjustments, full stock ledger, low-stock list.
+- **Godown → store transfers**: operators request them, Manager/Admin approve them (stock moves only on approval).
+
+**Billing (POS)**
+- USB scanner / camera scan / search, B2C & B2B (wholesale price, GSTIN, IGST for inter-state), salesperson per bill or per item.
+- Discounts: item discount, **customer-specific discount**, **promo code**. Admin chooses "either one" or "both".
+- GST: admin-controlled tax classes and slabs, price-inclusive (backward) or exclusive (forward) calculation, CGST+SGST / IGST, round-off. Each store has its own GSTIN and invoice series (`AVR1/26-27/00001`).
+- Split payments (cash/UPI/card/credit note), change calculation, keyboard shortcuts (F2 scan, F4 customer, F9 checkout).
+- **8 invoice templates** (A4, A5, thermal 80 mm & 58 mm); the admin picks one per store along with the printer type (laser / thermal).
+- **WhatsApp**: sends the invoice PDF (the same design as the printout) without printing.
+
+**Returns: no cash refund**
+- A return issues a **credit note** and puts the stock back. The credit note can be used on a later bill with **OTP verification** sent to the customer's WhatsApp, or a Manager/Admin override. Redemption is single-use and atomic, so the same credit note cannot be used twice. Partial balance is carried forward, with validity days set by Admin.
+
+**Reports**
+- Dashboard, sales summary by store / operator / salesperson / payment mode, **GST report** (B2B, B2CL, B2CS, credit notes, HSN summary, document summary) with CSV export.
+- **Day Close (on exit, not logout)**: each operator closes their day and the summary is e-mailed to the Admin. A nightly automatic summary is sent too.
+- JSON backup download (Settings → Backup). MongoDB Atlas also provides automatic cloud backups.
+
+## WhatsApp setup (optional)
+
+Settings → WhatsApp: enter the **Meta WhatsApp Cloud API** phone-number ID and access token.
+- For invoices outside a 24-hour customer chat, create an approved *document* template and enter its name.
+- For credit-note OTPs, create an approved *authentication* template.
+
+Until WhatsApp is configured, invoices can still be downloaded as PDF, and credit notes are approved by a Manager/Admin override.

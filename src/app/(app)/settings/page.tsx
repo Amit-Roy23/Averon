@@ -48,6 +48,7 @@ export default function SettingsPage() {
           </Field>
           <Field label="Credit note validity (days)" hint="0 = never expires"><Input inputMode="numeric" value={s.creditNoteValidityDays ?? ""} onChange={set("creditNoteValidityDays")} /></Field>
           <Field label="Barcode prefix" hint="For auto-generated barcodes of unbranded products"><Input maxLength={4} className="uppercase" value={s.barcodePrefix || ""} onChange={(e) => setS({ ...s, barcodePrefix: e.target.value.toUpperCase() })} /></Field>
+          <div className="sm:col-span-2"><Toggle checked={s.showDemoLogins !== false} onChange={(v) => setS({ ...s, showDemoLogins: v })} label="Show demo logins on the sign-in page" description="Demo accounts are listed only while their original demo password is unchanged. Turn off once you go live." /></div>
           <div className="flex items-end"><Toggle checked={!!s.allowNegativeStock} onChange={(v) => setS({ ...s, allowNegativeStock: v })} label="Allow billing without stock" description="Not recommended — stock can go negative" /></div>
         </div></Card>
       )}

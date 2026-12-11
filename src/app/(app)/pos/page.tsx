@@ -11,6 +11,7 @@ import { Badge, Button, Empty, Field, Input, Loading, Modal, Segmented, Select, 
 import { useSession } from "@/components/session";
 import { CameraScanner } from "@/components/BarcodeScanner";
 import { DocumentView } from "@/components/invoice/DocumentView";
+import { AddressLabelButton } from "@/components/AddressLabel";
 import { saleToDoc } from "@/components/invoice/InvoiceDocument";
 import { api, useApi } from "@/lib/client";
 import { computeBill, type TaxSlab } from "@/lib/billing";
@@ -232,9 +233,9 @@ function PosInner() {
                 <>
                   <Input className="col-span-2 uppercase" placeholder="GSTIN *" value={customer.gstin || ""} onChange={(e) => setCustomer({ ...customer, gstin: e.target.value.toUpperCase() })} />
                   <Input className="col-span-2" placeholder="Business name" value={customer.businessName || ""} onChange={(e) => setCustomer({ ...customer, businessName: e.target.value })} />
-                  <Input className="col-span-2" placeholder="Billing address" value={customer.address || ""} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
                 </>
               )}
+              <Textarea rows={2} className="col-span-2" placeholder={saleType === "b2b" ? "Billing address" : "Address (optional – for delivery / address label)"} value={customer.address || ""} onChange={(e) => setCustomer({ ...customer, address: e.target.value })} />
             </>
           )}
         </div>
@@ -423,7 +424,7 @@ function PosInner() {
       <CreditNoteRedeem open={cnModal} onClose={() => setCnModal(false)} location={location} onApplied={(x) => { setCn({ ...x, amount: x.balance }); setCnModal(false); }} />
 
       <Modal open={!!done} onClose={() => { setDone(null); reset(); }} title={<span className="flex items-center gap-2 text-emerald-700"><CheckCircle2 className="h-5 w-5" />Bill saved · {done?.number}</span>} size="lg"
-        footer={<><Button variant="ghost" onClick={() => router.push(`/sales/${done._id}`)} icon={<Receipt className="h-4 w-4" />}>Open invoice</Button><Button onClick={() => { setDone(null); reset(); }}>New bill</Button></>}>
+        footer={<><Button variant="ghost" onClick={() => router.push(`/sales/${done._id}`)} icon={<Receipt className="h-4 w-4" />}>Open invoice</Button>{done && <AddressLabelButton sale={done} settings={settings} variant="ghost" />}<Button onClick={() => { setDone(null); reset(); }}>New bill</Button></>}>
         {done && (
           <>
             {done.change > 0 && <div className="mb-3 rounded-xl bg-gold-50 px-4 py-3 text-center"><div className="text-xs uppercase tracking-wider text-gold-700">Return change</div><div className="font-display text-3xl font-bold text-brand-800">{inr(done.change)}</div></div>}

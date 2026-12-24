@@ -54,7 +54,7 @@ function CustomerModal({ value, onClose, onSaved }: any) {
         <Field label="Name" required><Input value={c.name || ""} onChange={set("name")} /></Field>
         <Field label="Mobile" required><Input inputMode="tel" value={c.phone || ""} onChange={set("phone")} /></Field>
         <Field label="Email"><Input value={c.email || ""} onChange={set("email")} /></Field>
-        <Field label="Special discount %" hint={user.role === "operator" ? "Only managers can change this" : "Applied automatically at billing"}><Input inputMode="decimal" disabled={user.role === "operator"} value={c.discountPct ?? ""} onChange={set("discountPct")} /></Field>
+        <Field label="Special discount %" hint={user.role !== "admin" ? "Admin only. Managers: create a customer-specific discount in Offers & Discounts (needs admin approval)" : "Applied automatically at billing"}><Input inputMode="decimal" disabled={user.role !== "admin"} value={c.discountPct ?? ""} onChange={set("discountPct")} /></Field>
         <Field label="Business name (B2B)"><Input value={c.businessName || ""} onChange={set("businessName")} /></Field>
         <Field label="GSTIN (B2B)"><Input className="uppercase" value={c.gstin || ""} onChange={(e) => setC({ ...c, gstin: e.target.value.toUpperCase() })} /></Field>
         <Field label="State"><Select value={c.stateCode || ""} onChange={set("stateCode")}><option value="">—</option>{STATES.map((s) => <option key={s.code} value={s.code}>{s.name}</option>)}</Select></Field>

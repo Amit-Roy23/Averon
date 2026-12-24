@@ -3,7 +3,7 @@ import type { Types } from "mongoose";
 import { dbConnect } from "./db";
 import { applyStock } from "./stock";
 import { nextBarcode } from "./counters";
-import { User, Location, TaxClass, Category, Settings, Salesperson, Product, Customer, Counter } from "@/models";
+import { User, Location, TaxClass, Category, Settings, Salesperson, Product, Customer, Counter, Discount, GiftOffer } from "@/models";
 
 /** Demo logins created on a fresh database. Change the passwords from Admin → Users after going live. */
 export const DEMO_USERS = [
@@ -64,9 +64,9 @@ async function seed() {
   const tax = async (name: string, slabs: { upTo: number | null; rate: number }[], description?: string) =>
     TaxClass.findOneAndUpdate({ name }, { $setOnInsert: { name, slabs, description } }, { upsert: true, new: true });
   const apparel = await tax("Apparel (5% / 18%)", [{ upTo: 2500, rate: 5 }, { upTo: null, rate: 18 }], "5% up to ₹2,500 per piece, 18% above");
-  await tax("GST 5%", [{ upTo: null, rate: 5 }]);
+  const gst5 = await tax("GST 5%", [{ upTo: null, rate: 5 }]);
   await tax("GST 12%", [{ upTo: null, rate: 12 }]);
-  await tax("GST 18%", [{ upTo: null, rate: 18 }]);
+  const gst18 = await tax("GST 18%", [{ upTo: null, rate: 18 }]);
   await tax("Exempt (0%)", [{ upTo: null, rate: 0 }]);
 
   const cat = async (name: string, data: Record<string, unknown> = {}, parent?: unknown) =>
@@ -101,6 +101,8 @@ async function seed() {
       { key: "color", label: "Colour", type: "text", variant: true },
     ],
   });
+
+  const packing = await cat("Gifts & Packing", { hsn: "6601", taxClass: gst5._id, attributes: [] });
 
   for (const n of ["Mitali", "Rakhi"]) {
     await Salesperson.findOneAndUpdate({ name: n, location: store._id }, { $setOnInsert: { name: n, location: store._id, active: true } }, { upsert: true });
@@ -149,6 +151,25 @@ async function seed() {
       ]);
       await applyStock(moves);
     }
+
+    // ---- gift item (₹1 incl. GST) and shopping bag (₹0.01), each with its own barcode
+    const umbrella = await Product.create({ name: "Averon Umbrella (Gift)", kind: "gift", category: packing._id, hsn: "6601", taxClass: gst5._id, taxInclusive: true, reorderLevel: 5,
+      variants: [{ barcode: "GFT0001", attrs: {}, mrp: 1, retailPrice: 1, wholesalePrice: 1, costPrice: 120 }] });
+    const bag = await Product.create({ name: "Averon Shopping Bag", kind: "bag", category: packing._id, hsn: "4819", taxClass: gst18._id, taxInclusive: true, reorderLevel: 50,
+      variants: [{ barcode: "BAG0001", attrs: {}, mrp: 0.01, retailPrice: 0.01, wholesalePrice: 0.01, costPrice: 4 }] });
+    await applyStock([
+      { location: store._id, product: umbrella._id, variant: umbrella.variants[0]._id, change: 20, kind: "opening", name: umbrella.name, note: "Demo opening stock" },
+      { location: store._id, product: bag._id, variant: bag.variants[0]._id, change: 200, kind: "opening", name: bag.name, note: "Demo opening stock" },
+    ]);
+
+    // ---- sample offers, already approved by the admin (valid for 90 days)
+    const from = new Date(); from.setHours(0, 0, 0, 0);
+    const to = new Date(from.getTime() + 90 * 86400000 - 1);
+    const ok = { status: "approved" as const, createdByName: "Suparna Banerjee", approvedByName: "Suparna Banerjee", approvedAt: new Date(), validFrom: from, validTo: to,
+      history: [{ at: new Date(), userName: "Suparna Banerjee", action: "approved" }] };
+    await GiftOffer.create({ name: "Umbrella on ₹3,500 Jockey shopping", description: "Free umbrella when non-discounted Jockey items reach ₹3,500", scope: "brands" as const, brands: ["Jockey"],
+      slabs: [{ minValue: 3500, qty: 1, rewards: [umbrella.variants[0]._id] }], ...ok });
+    await Discount.create({ name: "Tant Festive 10%", description: "10% off all Tant sarees", type: "percent", value: 10, scope: "categories" as const, categories: [sub.Tant._id], ...ok });
   }
 
   // ---- users last: their existence marks the seed as complete

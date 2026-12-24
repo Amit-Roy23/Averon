@@ -11,12 +11,18 @@ type Doc = {
   number: string; date: string | Date; location: any; customer: any; placeOfSupply?: string; interState?: boolean; saleType?: string;
   items: any[]; totals: any; payments?: any[]; changeReturned?: number; salespersonName?: string; createdByName?: string;
   refNumber?: string; status?: string; notes?: string; promo?: any; creditNoteApplied?: any; validTill?: string | Date;
+  offers?: { kind: string; name: string; amount?: number; qty?: number; item?: string; note?: string }[];
 };
 export type Biz = { businessName?: string; tagline?: string };
 
 export function saleToDoc(s: any): Doc {
   return { kind: "invoice", number: s.number, date: s.createdAt, location: s.location, customer: s.customerSnapshot || {}, placeOfSupply: s.placeOfSupply,
-    interState: s.interState, saleType: s.saleType, items: s.items, totals: s.totals, payments: s.payments, changeReturned: s.changeReturned,
+    interState: s.interState, saleType: s.saleType, offers: s.offers,
+    items: (s.items || []).map((i: any) => ({
+      ...i, name: i.kind === "gift" ? `GIFT: ${i.name}` : i.name,
+      note: i.kind === "gift" ? `Free gift – ${i.giftOffer || "offer"} (MRP ₹1 incl. GST)` : i.discountLabel && i.discountLabel !== "Item discount" ? `Offer: ${i.discountLabel}${i.freeQty ? ` – ${i.freeQty} free` : ""}` : i.kind === "bag" ? "Shopping bag" : undefined,
+    })),
+    totals: s.totals, payments: s.payments, changeReturned: s.changeReturned,
     salespersonName: s.salespersonName, createdByName: s.createdByName, status: s.status, notes: s.notes, promo: s.promo, creditNoteApplied: s.creditNoteApplied };
 }
 export function creditNoteToDoc(c: any): Doc {
@@ -115,6 +121,7 @@ function Items({ d, compact }: { d: Doc; compact?: boolean }) {
             <td>
               <div className="b">{i.name?.replace(/\s\(.*\)$/, "")}</div>
               <div className="attrs">{[attrsText(i.attrs), i.barcode].filter(Boolean).join(" · ")}{compact && i.hsn ? ` · HSN ${i.hsn}` : ""}</div>
+              {i.note && <div className="attrs" style={{ fontStyle: "italic" }}>{i.note}</div>}
               {i.returnedQty > 0 && <div className="attrs" style={{ color: "#b91c1c" }}>Returned: {i.returnedQty}</div>}
             </td>
             {!compact && <td>{i.hsn}</td>}
@@ -173,8 +180,18 @@ function Payments({ d }: { d: Doc }) {
       <span className="mut">Paid by: </span>
       {d.payments.map((p, i) => <span key={i}>{i ? ", " : ""}{PAYMENT_LABEL[p.mode] || p.mode} {inr(p.amount)}{p.reference ? ` (${p.reference})` : ""}</span>)}
       {d.changeReturned ? <span> · Change returned {inr(d.changeReturned)}</span> : null}
+      <OffersLine d={d} />
     </div>
   );
+}
+
+/** Offers applied on the bill: discount schemes (amount saved) and gifts given */
+function OffersLine({ d, thermal }: { d: Doc; thermal?: boolean }) {
+  const o = d.offers || [];
+  if (!o.length) return null;
+  const text = o.map((x) => x.kind === "gift" ? (x.qty ? `Gift (${x.name}): ${x.item || "gift"} × ${x.qty}` : `${x.name}: ${x.note || "gift not given"}`) : `${x.name}: saved ${inr(x.amount || 0)}`);
+  if (thermal) return <>{text.map((t, i) => <div key={i}>* {t}</div>)}</>;
+  return <div style={{ marginTop: 4 }}><span className="mut">Offers: </span>{text.join(" · ")}</div>;
 }
 
 function FooterBlock({ d, biz }: { d: Doc; biz: Biz }) {
@@ -318,6 +335,7 @@ function Thermal({ d, biz, w }: { d: Doc; biz: Biz; w: 80 | 58 }) {
           {d.items.map((i, n) => (
             <tr key={n}><td colSpan={3} style={{ paddingTop: 3 }}>
               <div className="b">{i.name}</div>
+              {i.note && <div style={{ fontSize: "0.9em" }}>{i.note}</div>}
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span>{i.qty} x {num(i.unitPrice)}{(i.lineDiscount || 0) + (i.billDiscount || 0) ? ` -${num((i.lineDiscount || 0) + (i.billDiscount || 0))}` : ""} @{i.gstRate}%</span>
                 <span className="b">{num(i.total ?? i.net)}</span>
@@ -340,6 +358,7 @@ function Thermal({ d, biz, w }: { d: Doc; biz: Biz; w: 80 | 58 }) {
       {d.payments?.map((p, i) => <div key={i} style={{ display: "flex", justifyContent: "space-between" }}><span>{PAYMENT_LABEL[p.mode] || p.mode}</span><span>{num(p.amount)}</span></div>)}
       {d.changeReturned ? <div style={{ display: "flex", justifyContent: "space-between" }}><span>Change</span><span>{num(d.changeReturned)}</span></div> : null}
       {d.validTill && <div>Valid till: {fmtDate(d.validTill)}</div>}
+      {!!d.offers?.length && <><div className="dash" /><OffersLine d={d} thermal /></>}
       <div className="dash" />
       <div className="center" style={{ fontSize: w === 80 ? 9 : 8 }}>{d.kind === "credit_note" ? "Redeemable on next purchase. No cash refund. OTP required." : l.terms}</div>
       {l.footerNote && <div className="center b" style={{ marginTop: 6 }}>{l.footerNote}</div>}

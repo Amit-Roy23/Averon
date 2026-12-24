@@ -9,6 +9,13 @@ export const INVOICE_TEMPLATES: { id: number; name: string; paper: Paper; printe
   { id: 7, name: "Thermal 80 mm", paper: "80mm", printer: "thermal", description: "Receipt for 3-inch thermal printers" },
   { id: 8, name: "Thermal 58 mm", paper: "58mm", printer: "thermal", description: "Receipt for 2-inch thermal printers" },
 ];
+/** The laser and thermal templates a store bills with (both printers can be used at the counter) */
+export function storePrinters(loc: { invoiceTemplate?: number; laserTemplate?: number; thermalTemplate?: number } | null | undefined) {
+  const def = loc?.invoiceTemplate || 1;
+  const laser = loc?.laserTemplate || (def <= 6 ? def : 1);
+  const thermal = loc?.thermalTemplate || (def >= 7 ? def : 7);
+  return { laser, thermal, preferred: def >= 7 ? "thermal" as const : "laser" as const };
+}
 export const templateById = (id?: number) => INVOICE_TEMPLATES.find((t) => t.id === id) || INVOICE_TEMPLATES[0];
 export const PAPER_CSS: Record<Paper, string> = {
   a4: "@page { size: A4; margin: 0 }",

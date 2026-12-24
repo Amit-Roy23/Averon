@@ -1,10 +1,11 @@
 "use client";
+import { storePrinters } from "@/components/invoice/templates";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ScanBarcode, Camera, Search, Minus, Plus, Trash2, User, TicketPercent, Wallet, CheckCircle2, X, Receipt, BadgePercent,
-  ShieldCheck, ChevronRight, Building2, PackageSearch, Loader2, RotateCcw,
+  ShieldCheck, ChevronRight, Building2, PackageSearch, Loader2, RotateCcw, Gift, Lock, Sparkles,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Badge, Button, Empty, Field, Input, Loading, Modal, Segmented, Select, useDebounced, useToast, Textarea, useClickOutside } from "@/components/ui";
@@ -14,7 +15,7 @@ import { DocumentView } from "@/components/invoice/DocumentView";
 import { AddressLabelButton } from "@/components/AddressLabel";
 import { saleToDoc } from "@/components/invoice/InvoiceDocument";
 import { api, useApi } from "@/lib/client";
-import { computeBill, type TaxSlab } from "@/lib/billing";
+import { computeBill, applyOffers, type TaxSlab, type ItemKind, type EarnedGift } from "@/lib/billing";
 import { inr, num, round2 } from "@/lib/format";
 import { PAYMENT_LABEL } from "@/lib/constants";
 import { GSTIN_RE, STATES } from "@/lib/states";
@@ -23,10 +24,22 @@ type CartItem = {
   key: string; variant: string; product: string; barcode: string; name: string; attrs: Record<string, string>; hsn: string;
   qty: number; mrp: number; retailPrice: number; wholesalePrice: number; discountPct: number; taxInclusive: boolean; slabs: TaxSlab[];
   stock: number; salesperson: string;
+  kind: ItemKind; brand?: string; category?: string; subcategory?: string; gift?: boolean; giftOffer?: string;
 };
 type Customer = { _id?: string; phone: string; name: string; email?: string; gstin?: string; businessName?: string; address?: string; stateCode?: string; discountPct?: number };
 type Pay = { mode: string; amount: string; reference?: string };
 const emptyCustomer: Customer = { phone: "", name: "" };
+
+/** Barcode lookup result → cart line */
+function toCartItem(r: any, qty: number, extra: Partial<CartItem> = {}): CartItem {
+  const v = r.variant;
+  return {
+    key: v._id, variant: v._id, product: r.product._id, barcode: v.barcode, name: r.product.name, attrs: v.attrs || {}, hsn: r.hsn,
+    qty, mrp: v.mrp, retailPrice: v.retailPrice, wholesalePrice: v.wholesalePrice, discountPct: v.discountPct || 0,
+    taxInclusive: r.product.taxInclusive !== false, slabs: r.slabs, stock: r.stock, salesperson: "",
+    kind: r.product.kind || "regular", brand: r.product.brand, category: r.product.category, subcategory: r.product.subcategory, ...extra,
+  };
+}
 
 function attrLine(a: Record<string, string>) { return Object.entries(a || {}).filter(([k, v]) => v && k !== "colorCode").map(([, v]) => v).join(" · "); }
 
@@ -58,16 +71,31 @@ function PosInner() {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<any>(null);
   const [editing, setEditing] = useState<any>(null);
+  const [giftChoice, setGiftChoice] = useState<Record<string, string>>({}); // offer → chosen gift variant
   const scanRef = useRef<HTMLInputElement>(null);
   const phoneRef = useRef<HTMLInputElement>(null);
 
   const { data: spData } = useApi<{ salespeople: any[] }>(location ? `/api/salespeople?active=1&location=${location}` : null);
   const salespeople = (spData?.salespeople || []).filter((s) => s.active && (!s.location || s.location?._id === location));
+  // approved discount schemes & gift offers live at this store
+  const { data: offerData } = useApi<any>(location ? `/api/offers/active?location=${location}` : null, { refreshInterval: 120000 });
+  const offersRef = useRef<any>(null);
+  offersRef.current = offerData;
 
   // ---------- add items ----------
+  const earnedRef = useRef<EarnedGift[]>([]);
   const addVariant = useCallback((r: any) => {
     const v = r.variant;
     if (!r.active) { toast(`${r.product.name} is inactive`, "error"); return; }
+    if (r.product.kind === "gift") {
+      // gift items are never billed on their own: scanning one only picks which gift an earned offer gives
+      const e = earnedRef.current.find((g) => g.rewards.includes(v._id));
+      if (!e) { toast(`${r.product.name} is a gift item. It is added automatically when the bill meets a gift offer.`, "error"); return; }
+      if (r.stock <= 0) { toast(`${r.product.name} is out of stock`, "error"); return; }
+      setGiftChoice((g) => ({ ...g, [e.offer]: v._id }));
+      toast(`Gift for “${e.name}”: ${r.product.name}`);
+      return;
+    }
     setCart((c) => {
       const i = c.findIndex((x) => x.variant === v._id);
       if (i >= 0) {
@@ -76,11 +104,7 @@ function PosInner() {
         return n;
       }
       if (r.stock <= 0) toast(`${r.product.name} shows no stock at this store`, "info");
-      return [{
-        key: v._id, variant: v._id, product: r.product._id, barcode: v.barcode, name: r.product.name, attrs: v.attrs || {}, hsn: r.hsn,
-        qty: 1, mrp: v.mrp, retailPrice: v.retailPrice, wholesalePrice: v.wholesalePrice, discountPct: v.discountPct || 0,
-        taxInclusive: r.product.taxInclusive !== false, slabs: r.slabs, stock: r.stock, salesperson: "",
-      }, ...c];
+      return [toCartItem(r, 1), ...c];
     });
   }, [toast]);
 
@@ -117,12 +141,13 @@ function PosInner() {
         setNotes(sale.notes || "");
         if (sale.promo?.code) setPromo({ ...sale.promo, locked: true });
         const items: CartItem[] = [];
+        const chosen: Record<string, string> = {};
         for (const it of sale.items) {
           const r = await api(`/api/products/lookup?barcode=${encodeURIComponent(it.barcode)}&location=${sale.location._id}`);
-          items.push({ key: r.variant._id, variant: r.variant._id, product: r.product._id, barcode: it.barcode, name: r.product.name, attrs: r.variant.attrs, hsn: r.hsn,
-            qty: it.qty, mrp: r.variant.mrp, retailPrice: r.variant.retailPrice, wholesalePrice: r.variant.wholesalePrice, discountPct: r.variant.discountPct || 0,
-            taxInclusive: r.product.taxInclusive !== false, slabs: r.slabs, stock: r.stock + it.qty, salesperson: it.salesperson || "" });
+          if (r.product.kind === "gift") { for (const o of sale.offers || []) if (o.kind === "gift" && o.item?.startsWith(r.product.name)) chosen[o.ref] = r.variant._id; continue; } // gifts are re-derived
+          items.push(toCartItem(r, it.qty, { stock: r.stock + it.qty, salesperson: it.salesperson || "" }));
         }
+        setGiftChoice(chosen);
         setCart(items);
         setPayments(sale.payments.filter((p: any) => p.mode !== "credit_note").map((p: any) => ({ mode: p.mode, amount: String(p.amount), reference: p.reference })));
       } catch (e) { toast((e as Error).message, "error"); }
@@ -133,10 +158,31 @@ function PosInner() {
   const storeState = activeLoc?.stateCode || "19";
   const custState = customer.gstin && customer.gstin.length >= 2 ? customer.gstin.slice(0, 2) : customer.stateCode;
   const interState = saleType === "b2b" && !!custState && custState !== storeState;
+  const priceOf = useCallback((c: CartItem) => (saleType === "b2b" ? c.wholesalePrice || c.retailPrice || c.mrp : c.retailPrice || c.mrp), [saleType]);
+  // 1) offers on the purchased items → which gifts the bill has earned
+  const offerRun = useMemo(() => applyOffers(cart.map((c) => ({ ...c, unitPrice: priceOf(c) })), {
+    discounts: offerData?.discounts || [], gifts: offerData?.gifts || [], customer: customer._id || null,
+  }), [cart, priceOf, offerData, customer._id]);
+  earnedRef.current = offerRun.gifts;
+  // 2) earned gifts become locked bill lines (chosen option, else the first one in stock)
+  const giftLines = useMemo(() => {
+    const out: CartItem[] = [];
+    for (const e of offerRun.gifts) {
+      const opts = e.rewards.map((id) => offerData?.rewards?.[id]).filter(Boolean);
+      const pick = opts.find((o: any) => o.variant._id === giftChoice[e.offer] && o.stock >= e.qty) || opts.find((o: any) => o.stock >= e.qty) || opts.find((o: any) => o.stock > 0);
+      if (!pick) continue;
+      const existing = out.find((x) => x.variant === pick.variant._id);
+      if (existing) existing.qty += e.qty;
+      else out.push(toCartItem(pick, Math.min(e.qty, pick.stock), { key: `gift-${pick.variant._id}`, gift: true, giftOffer: e.name }));
+    }
+    return out;
+  }, [offerRun.gifts, offerData, giftChoice]);
+  const missingGifts = offerRun.gifts.filter((e) => !giftLines.some((g) => e.rewards.includes(g.variant)));
+  const billCart = useMemo(() => [...cart, ...giftLines], [cart, giftLines]);
   const bill = useMemo(() => computeBill({
-    lines: cart.map((c) => ({ ...c, unitPrice: saleType === "b2b" ? c.wholesalePrice || c.retailPrice || c.mrp : c.retailPrice || c.mrp })),
+    lines: applyOffers(billCart.map((c) => ({ ...c, unitPrice: priceOf(c) })), { discounts: offerData?.discounts || [], customer: customer._id || null }).lines,
     interState, customerDiscountPct: customer.discountPct || 0, promo, discountMode: settings?.discountMode || "both",
-  }), [cart, saleType, interState, customer.discountPct, promo, settings?.discountMode]);
+  }), [billCart, priceOf, offerData, customer._id, interState, customer.discountPct, promo, settings?.discountMode]);
   const grand = bill.totals.grandTotal;
   const gstRates = [...new Set(bill.lines.map((l) => l.gstRate))].sort((a, b) => a - b);
   const cnAmt = cn ? Math.min(cn.amount, cn.balance, grand) : (editing?.creditNoteApplied?.amount || 0);
@@ -155,7 +201,7 @@ function PosInner() {
   const remove = (key: string) => setCart((c) => c.filter((x) => x.key !== key));
 
   function reset() {
-    setCart([]); setCustomer(emptyCustomer); setCustFound(null); setPromo(null); setPromoInput(""); setCn(null);
+    setCart([]); setGiftChoice({}); setCustomer(emptyCustomer); setCustFound(null); setPromo(null); setPromoInput(""); setCn(null);
     setPayments([{ mode: "cash", amount: "" }]); setNotes(""); setSaleType("b2c"); autoFill.current = true; setCheckout(false);
     setTimeout(() => scanRef.current?.focus(), 50);
   }
@@ -176,7 +222,7 @@ function PosInner() {
     if (paid + 0.001 < due) return toast(`Collect ${inr(due - paid)} more`, "error");
     const payload = {
       location, saleType, customer: customer.phone ? customer : null, salesperson: salesperson || null,
-      items: cart.map((c) => ({ variant: c.variant, qty: c.qty, salesperson: c.salesperson || null })),
+      items: billCart.map((c) => ({ variant: c.variant, qty: c.qty, salesperson: c.salesperson || null })),
       promoCode: promo?.locked ? undefined : promo?.code, notes,
       payments: payments.filter((p) => Number(p.amount) > 0).map((p) => ({ ...p, amount: Number(p.amount) })),
       creditNote: cn ? { token: cn.token, amount: cnAmt } : null,
@@ -365,7 +411,8 @@ function PosInner() {
         {/* Cart */}
         <div className="card overflow-hidden">
           <div className="flex items-center justify-between border-b border-cream-200 px-4 py-3">
-            <span className="font-semibold">Items <span className="text-ink-400">({cart.length})</span></span>
+            <span className="font-semibold">Items <span className="text-ink-400">({cart.length}{giftLines.length ? ` + ${giftLines.length} gift` : ""})</span></span>
+            {(offerData?.info?.discounts?.length > 0 || offerData?.info?.gifts?.length > 0) && <span className="hidden text-xs text-ink-500 sm:inline"><BadgePercent className="mr-1 inline h-3.5 w-3.5 text-emerald-600" />{[...(offerData.info.discounts || []), ...(offerData.info.gifts || [])].map((x: any) => x.name).join(" · ")}</span>}
             {cart.length > 0 && !editing && <Button size="sm" variant="ghost" icon={<RotateCcw className="h-4 w-4" />} onClick={reset}>Clear</Button>}
           </div>
           {!cart.length ? (
@@ -384,13 +431,16 @@ function PosInner() {
                           <div className="truncate text-xs text-ink-500">{[attrLine(c.attrs), c.barcode].filter(Boolean).join(" · ")}</div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
                             <span className="text-ink-700">{inr(price)}</span>
+                            {c.kind === "bag" && <Badge tone="gray">Shopping bag</Badge>}
                             {c.mrp > price && <span className="text-ink-400 line-through">MRP {inr(c.mrp)}</span>}
                             {c.qty > c.stock && <Badge tone="red">Stock {c.stock}</Badge>}
                           </div>
                           {line && (
                             <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-[11px] sm:flex sm:flex-wrap">
                               <span className={clsx("rounded-lg px-2 py-1", line.lineDiscount + line.billDiscount > 0 ? "bg-emerald-50 text-emerald-800" : "bg-cream-100 text-ink-500")}>
-                                Discount {c.discountPct > 0 ? `${c.discountPct}% ` : ""}<b>{line.lineDiscount + line.billDiscount > 0 ? `– ${inr(round2(line.lineDiscount + line.billDiscount))}` : "nil"}</b>
+                                {line.discountLabel && line.discountLabel !== "Item discount" ? <><BadgePercent className="mr-0.5 inline h-3 w-3" />{line.discountLabel} </> : "Discount "}
+                                {line.freeQty > 0 ? `${line.freeQty} free ` : line.discountPct > 0 ? `${line.discountPct}% ` : line.discountFlat > 0 ? `${inr(line.discountFlat)}/pc ` : ""}
+                                <b>{line.lineDiscount + line.billDiscount > 0 ? `– ${inr(round2(line.lineDiscount + line.billDiscount))}` : "nil"}</b>
                                 {line.billDiscount > 0 && <span className="text-emerald-700"> (incl. bill disc. {inr(line.billDiscount)})</span>}
                               </span>
                               <span className="rounded-lg bg-sky-50 px-2 py-1 text-sky-800">GST <b>{line.gstRate}%</b> · {inr(line.tax)} <span className="text-sky-700">({c.taxInclusive ? "incl." : "extra"})</span></span>
@@ -418,6 +468,34 @@ function PosInner() {
               })}
             </ul>
           )}
+          {(giftLines.length > 0 || missingGifts.length > 0 || offerRun.hints.length > 0) && (
+            <div className="space-y-2 border-t border-cream-200 bg-gold-50/50 px-4 py-3">
+              {giftLines.map((g) => {
+                const line = bill.lines.find((l) => l.key === g.key);
+                const e = offerRun.gifts.find((x) => x.rewards.includes(g.variant));
+                const options = (e?.rewards || []).map((id) => offerData?.rewards?.[id]).filter((o: any) => o && o.stock > 0);
+                return (
+                  <div key={g.key} className="flex flex-wrap items-center gap-3 rounded-xl border border-gold-300 bg-white px-3 py-2">
+                    <Gift className="h-5 w-5 shrink-0 text-brand-700" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-medium">GIFT: {g.name}{attrLine(g.attrs) ? ` (${attrLine(g.attrs)})` : ""}</div>
+                      <div className="text-xs text-ink-500">{g.giftOffer} · {g.barcode} · MRP {inr(g.mrp)} incl. GST · stock {g.stock}</div>
+                    </div>
+                    {options.length > 1 && e && (
+                      <Select className="h-9 w-auto py-1 text-xs" value={g.variant} onChange={(ev) => setGiftChoice({ ...giftChoice, [e.offer]: ev.target.value })} aria-label="Choose gift">
+                        {options.map((o: any) => <option key={o.variant._id} value={o.variant._id}>{o.label}</option>)}
+                      </Select>
+                    )}
+                    <span className="flex items-center gap-1 text-xs text-ink-500"><Lock className="h-3.5 w-3.5" />× {g.qty}</span>
+                    <span className="w-20 text-right text-sm font-semibold">{inr(line?.total || 0)}</span>
+                  </div>
+                );
+              })}
+              {missingGifts.map((e) => <p key={e.offer} className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700"><Gift className="mr-1 inline h-3.5 w-3.5" />Bill qualifies for “{e.name}” but the gift is out of stock at this store.</p>)}
+              {offerRun.hints.map((h) => <p key={h.offer} className="text-xs text-ink-600"><Sparkles className="mr-1 inline h-3.5 w-3.5 text-gold-600" />Add <b>{inr(h.need)}</b> more (non-discounted items) to get the <b>{h.name}</b> gift (₹{h.nextMin} slab).</p>)}
+              <p className="text-[11px] text-ink-400">Gifts are added and removed automatically from the offer rules. Discounted items do not count towards gift value.</p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -442,7 +520,7 @@ function PosInner() {
         {done && (
           <>
             {done.change > 0 && <div className="mb-3 rounded-xl bg-gold-50 px-4 py-3 text-center"><div className="text-xs uppercase tracking-wider text-gold-700">Return change</div><div className="font-display text-3xl font-bold text-brand-800">{inr(done.change)}</div></div>}
-            <DocumentView doc={saleToDoc(done)} biz={settings || {}} template={done.location?.invoiceTemplate || 1} whatsappUrl={`/api/sales/${done._id}/whatsapp`}
+            <DocumentView doc={saleToDoc(done)} biz={settings || {}} template={done.location?.invoiceTemplate || 1} printers={storePrinters(done.location)} whatsappUrl={`/api/sales/${done._id}/whatsapp`}
               phone={done.customerSnapshot?.phone} compactActions
               autoAction={done.location?.afterBillAction && done.location.afterBillAction !== "ask" ? done.location.afterBillAction : null} />
           </>

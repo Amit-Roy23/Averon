@@ -3,12 +3,13 @@ import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useApi, api } from "@/lib/client";
 import { can as canFn, type Permission, type Role } from "@/lib/constants";
 
-export type Loc = { _id: string; name: string; code: string; type: "store" | "godown"; printer?: string; invoiceTemplate?: number; afterBillAction?: string; stateCode?: string; selectable: boolean };
+export type LabelPrinter = { width?: number; height?: number; across?: number; gap?: number; transportWidth?: number; transportHeight?: number };
+export type Loc = { _id: string; name: string; code: string; type: "store" | "godown"; printer?: string; invoiceTemplate?: number; laserTemplate?: number; thermalTemplate?: number; afterBillAction?: string; stateCode?: string; selectable: boolean };
 type Me = {
   user: { id: string; name: string; email: string; role: Role; locations: string[]; permissions: Permission[] };
   activeLocation: string | null;
   locations: Loc[];
-  settings: { businessName?: string; tagline?: string; discountMode?: "both" | "either" } | null;
+  settings: { businessName?: string; tagline?: string; discountMode?: "both" | "either"; labelPrinter?: LabelPrinter } | null;
 };
 type Ctx = Me & { can: (p: Permission) => boolean; activeLoc: Loc | undefined; setLocation: (id: string) => Promise<void>; reload: () => void; stores: Loc[] };
 

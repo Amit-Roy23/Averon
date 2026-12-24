@@ -6,10 +6,12 @@ import { Button, Field, Input, Modal, Select, Textarea, Toggle, useToast } from 
 import { LotusMark } from "@/components/Logo";
 import { api } from "@/lib/client";
 import { inr, fmtDate } from "@/lib/format";
+import { useSession } from "./session";
 import { printElement } from "@/lib/pdf";
 
 /** Label sizes: w×h in mm, and how many labels fit on one printed page */
 const SIZES = {
+  roll: { name: "Sticker printer roll (Settings)", w: 100, h: 75, page: "100mm 75mm", cols: 1, rows: 1 },
   "100x150": { name: "Courier label 4×6 in (100 × 150 mm)", w: 100, h: 150, page: "100mm 150mm", cols: 1, rows: 1 },
   "100x75": { name: "Sticker 100 × 75 mm", w: 100, h: 75, page: "100mm 75mm", cols: 1, rows: 1 },
   "75x50": { name: "Small sticker 75 × 50 mm", w: 75, h: 50, page: "75mm 50mm", cols: 1, rows: 1 },
@@ -19,11 +21,12 @@ const SIZES = {
   a5: { name: "A5 full page", w: 148, h: 210, page: "A5", cols: 1, rows: 1 },
 } as const;
 type SizeKey = keyof typeof SIZES;
+type SizeDef = { name: string; w: number; h: number; page: string; cols: number; rows: number };
 const PREF_KEY = "averon.addressLabel";
 const MM = 3.7795; // px per mm at 96dpi
 
 type Opts = { size: SizeKey; showFrom: boolean; showInvoice: boolean; showAmount: boolean; copies: number };
-const DEFAULTS: Opts = { size: "100x150", showFrom: true, showInvoice: true, showAmount: false, copies: 1 };
+const DEFAULTS: Opts = { size: "roll", showFrom: true, showInvoice: true, showAmount: false, copies: 1 };
 
 export function AddressLabelButton({ sale, settings, className, variant = "outline" }: { sale: any; settings: any; className?: string; variant?: "outline" | "ghost" }) {
   const [open, setOpen] = useState(false);
@@ -58,7 +61,10 @@ export function AddressLabelModal({ open, onClose, sale, settings }: { open: boo
     return next;
   });
 
-  const size = SIZES[o.size];
+  const lp = useSession().settings?.labelPrinter;
+  const tw = lp?.transportWidth || 100, th = lp?.transportHeight || 75;
+  const sizes: Record<SizeKey, SizeDef> = { ...SIZES, roll: { name: `Transport sticker roll ${tw} × ${th} mm (Sticker printer)`, w: tw, h: th, page: `${tw}mm ${th}mm`, cols: 1, rows: 1 } };
+  const size = sizes[o.size];
   const perPage = size.cols * size.rows;
   const sheet = perPage > 1;
   const pageW = sheet ? 210 : size.w;
@@ -91,7 +97,7 @@ export function AddressLabelModal({ open, onClose, sale, settings }: { open: boo
     if (!to.name.trim() || !to.address.trim()) { toast("Enter the receiver's name and address", "error"); return; }
     if (!sheetRef.current) return;
     // printElement prints a copy attached to <body> with everything else removed, so no blank extra labels come out
-    printElement(sheetRef.current, `@page { size: ${size.page}; margin: 0 }`);
+    printElement(sheetRef.current, `@page { size: ${size.page}; margin: 0 }`, { thermal: o.size === "roll" || o.size === "80roll" });
   }
   async function saveAddress() {
     setSaving(true);
@@ -125,7 +131,7 @@ export function AddressLabelModal({ open, onClose, sale, settings }: { open: boo
           <Field label="Note on label" hint="e.g. Handle with care · Fragile"><Input value={note} maxLength={80} onChange={(e) => setNote(e.target.value)} /></Field>
           <div className="grid gap-3 sm:grid-cols-[1fr_110px]">
             <Field label="Label size"><Select value={o.size} onChange={(e) => set("size", e.target.value as SizeKey)}>
-              {Object.entries(SIZES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}
+              {Object.entries(sizes).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}
             </Select></Field>
             <Field label="Copies"><Input inputMode="numeric" value={o.copies} onChange={(e) => set("copies", Number(e.target.value.replace(/\D/g, "")) || 1)} /></Field>
           </div>
@@ -167,7 +173,7 @@ export function AddressLabelModal({ open, onClose, sale, settings }: { open: boo
 
 function LabelBody({ size, to, note, fromLines, sale, opts }: { size: SizeKey; to: { name: string; attn: string; phone: string; address: string }; note: string; fromLines: string[]; sale: any; opts: Opts }) {
   const small = size === "75x50" || size === "a4x8";
-  const fs = ({ "75x50": 0.78, a4x8: 0.82, "100x75": 0.92, "80roll": 0.95, a4x4: 1.2, "100x150": 1.3, a5: 1.5 } as Record<SizeKey, number>)[size];
+  const fs = ({ roll: 0.95, "75x50": 0.78, a4x8: 0.82, "100x75": 0.92, "80roll": 0.95, a4x4: 1.2, "100x150": 1.3, a5: 1.5 } as Record<SizeKey, number>)[size];
   return (
     <div className="addr-body" style={{ fontSize: `${11 * fs}pt`, padding: small ? "3mm" : "5mm" }}>
       <div className="addr-head">

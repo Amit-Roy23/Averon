@@ -10,12 +10,14 @@ import { SupplierModal } from "@/components/SupplierForm";
 import { CameraScanner } from "@/components/BarcodeScanner";
 import { api, useApi } from "@/lib/client";
 import { inr, round2, ymd } from "@/lib/format";
+import { GST_RATES, purchaseLine } from "@/lib/billing";
 import { PAYMENT_LABEL } from "@/lib/constants";
 
-type Line = { variant: string; name: string; barcode: string; qty: string; costPrice: string; gstRate: string; mrp: string; retailPrice: string; wholesalePrice: string; discountPct: string };
+type Line = { variant: string; name: string; barcode: string; qty: string; rate: string; inclusive: boolean; gstRate: string; mrp: string; retailPrice: string; wholesalePrice: string; discountPct: string };
 
 export default function NewPurchase() {
-  const { locations, activeLoc } = useSession();
+  const { locations, activeLoc, user } = useSession();
+  const [inclusiveDefault, setInclusiveDefault] = useState(false);
   const router = useRouter();
   const { toast } = useToast();
   const { data: sup, mutate: reloadSup } = useApi<any>("/api/suppliers");
@@ -32,14 +34,14 @@ export default function NewPurchase() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const addFromProduct = (p: any, variants: any[], slabs?: any[]) => {
-    const rate = slabs?.length ? String(slabs[0].rate) : "5";
+    const rate = slabs?.length ? String(slabs[0].rate) : "";
     setLines((ls) => {
       const out = [...ls];
       for (const v of variants) {
         const i = out.findIndex((l) => l.variant === v._id);
         if (i >= 0) { out[i] = { ...out[i], qty: String(Number(out[i].qty) + 1) }; continue; }
         const label = Object.entries(v.attrs || {}).filter(([k, x]) => x && k !== "colorCode").map(([, x]) => x).join(" / ");
-        out.push({ variant: v._id, name: label ? `${p.name} (${label})` : p.name, barcode: v.barcode, qty: "1", costPrice: String(v.costPrice || ""), gstRate: rate,
+        out.push({ variant: v._id, name: label ? `${p.name} (${label})` : p.name, barcode: v.barcode, qty: "1", rate: v.costPrice ? String(inclusiveDefault ? round2(v.costPrice * (1 + (Number(rate) || 0) / 100)) : v.costPrice) : "", inclusive: inclusiveDefault, gstRate: rate,
           mrp: String(v.mrp || ""), retailPrice: String(v.retailPrice || ""), wholesalePrice: String(v.wholesalePrice || ""), discountPct: String(v.discountPct || "") });
       }
       return out;
@@ -60,16 +62,18 @@ export default function NewPurchase() {
   }
 
   const setL = (i: number, p: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
-  const calc = lines.map((l) => { const t = round2((Number(l.qty) || 0) * (Number(l.costPrice) || 0)); const tax = round2((t * (Number(l.gstRate) || 0)) / 100); return { taxable: t, tax, total: round2(t + tax) }; });
+  const calc = lines.map((l) => purchaseLine(Number(l.qty) || 0, Number(l.rate) || 0, Number(l.gstRate) || 0, l.inclusive));
   const taxable = round2(calc.reduce((s, c) => s + c.taxable, 0)), tax = round2(calc.reduce((s, c) => s + c.tax, 0));
   const total = round2(taxable + tax + (Number(h.otherCharges) || 0));
 
   async function save() {
     if (!h.location || !h.supplier) return toast("Select location and supplier", "error");
     if (!lines.length) return toast("Add items", "error");
+    const noGst = lines.find((l) => l.gstRate === "");
+    if (noGst) return toast(`Select GST % for ${noGst.name} – GST is compulsory`, "error");
     setSaving(true);
     try {
-      const r = await api("/api/purchases", { body: { ...h, attachment, items: lines.map((l) => ({ ...l, qty: Number(l.qty), costPrice: Number(l.costPrice), gstRate: Number(l.gstRate) })) } });
+      const r = await api("/api/purchases", { body: { ...h, attachment, items: lines.map((l) => ({ ...l, qty: Number(l.qty), rate: Number(l.rate), gstRate: Number(l.gstRate), ...(user.role !== "admin" ? { discountPct: undefined } : {}) })) } });
       toast(`Purchase ${r.purchase.number} saved – stock added`);
       router.push(`/purchases/${r.purchase._id}`);
     } catch (e) { toast((e as Error).message, "error"); setSaving(false); }
@@ -102,6 +106,15 @@ export default function NewPurchase() {
           </Card>
 
           <Card title="Items" padded={false} actions={<Button size="sm" variant="outline" icon={<PackagePlus className="h-4 w-4" />} onClick={() => setNewProduct({})}>New product</Button>}>
+            <div className="flex flex-wrap items-center gap-2 border-b border-cream-200 px-3 py-2.5 text-sm">
+              <span className="text-ink-600">Supplier rates are</span>
+              <div className="inline-flex rounded-xl bg-cream-200 p-1" role="group" aria-label="Rate type">
+                {[false, true].map((inc) => (
+                  <button key={String(inc)} type="button" aria-pressed={inclusiveDefault === inc} onClick={() => { setInclusiveDefault(inc); setLines(lines.map((l) => ({ ...l, inclusive: inc }))); }}
+                    className={`rounded-lg px-3 py-1 font-medium ${inclusiveDefault === inc ? "bg-white text-brand-800 shadow-sm" : "text-ink-600"}`}>{inc ? "Including GST (back calc.)" : "Excluding GST (front calc.)"}</button>
+                ))}
+              </div>
+            </div>
             <form className="flex gap-2 border-b border-cream-200 p-3" onSubmit={(e) => { e.preventDefault(); lookup(scan); }}>
               <div className="relative flex-1"><ScanBarcode className="absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-brand-600" />
                 <input ref={scanRef} className="input pl-11" placeholder="Scan supplier barcode / existing product barcode" value={scan} onChange={(e) => setScan(e.target.value)} /></div>
@@ -117,12 +130,17 @@ export default function NewPurchase() {
                     </div>
                     <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
                       <Field label="Qty"><Input inputMode="numeric" value={l.qty} onChange={(e) => setL(i, { qty: e.target.value })} /></Field>
-                      <Field label="Cost (ex-GST)"><Input inputMode="decimal" value={l.costPrice} onChange={(e) => setL(i, { costPrice: e.target.value })} /></Field>
-                      <Field label="GST %"><Input inputMode="decimal" value={l.gstRate} onChange={(e) => setL(i, { gstRate: e.target.value })} /></Field>
+                      <Field label={l.inclusive ? "Rate (incl.)" : "Rate (excl.)"}><Input inputMode="decimal" value={l.rate} onChange={(e) => setL(i, { rate: e.target.value })} /></Field>
+                      <Field label="GST % *"><Select className={l.gstRate === "" ? "border-red-400" : ""} value={l.gstRate} onChange={(e) => setL(i, { gstRate: e.target.value })}><option value="">Select</option>{GST_RATES.map((g) => <option key={g} value={g}>{g}%</option>)}</Select></Field>
                       <Field label="MRP"><Input inputMode="decimal" value={l.mrp} onChange={(e) => setL(i, { mrp: e.target.value })} /></Field>
                       <Field label="Retail"><Input inputMode="decimal" value={l.retailPrice} onChange={(e) => setL(i, { retailPrice: e.target.value })} /></Field>
                       <Field label="Wholesale"><Input inputMode="decimal" value={l.wholesalePrice} onChange={(e) => setL(i, { wholesalePrice: e.target.value })} /></Field>
-                      <Field label="Disc %"><Input inputMode="decimal" value={l.discountPct} onChange={(e) => setL(i, { discountPct: e.target.value })} /></Field>
+                      {user.role === "admin" && <Field label="Disc %"><Input inputMode="decimal" value={l.discountPct} onChange={(e) => setL(i, { discountPct: e.target.value })} /></Field>}
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-500">
+                      <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => setL(i, { inclusive: !l.inclusive })}>{l.inclusive ? "Rate includes GST ↺" : "Rate excludes GST ↺"}</button>
+                      <span>Cost excl. GST <b className="text-ink-700">{inr(calc[i].costPrice)}</b></span>
+                      <span>Taxable {inr(calc[i].taxable)}</span><span>GST {inr(calc[i].tax)}</span>
                     </div>
                   </div>
                 ))}

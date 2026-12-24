@@ -41,7 +41,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: "Administration", items: [
     { href: "/categories", label: "Categories & Attributes", icon: FolderTree, perm: "categories.manage" },
-    { href: "/promos", label: "Promo Codes", icon: TicketPercent, perm: "promos.manage" },
+    { href: "/offers", label: "Offers & Discounts", icon: TicketPercent, perm: "promos.manage" },
     { href: "/admin/salespeople", label: "Salespeople", icon: BadgeCheck, perm: "salespeople.manage" },
     { href: "/admin/locations", label: "Stores & Godowns", icon: Store, perm: "locations.manage" },
     { href: "/admin/users", label: "Users & Roles", icon: UserCog, perm: "users.manage" },

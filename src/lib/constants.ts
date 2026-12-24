@@ -10,12 +10,12 @@ export type Permission =
   | "pos" | "sales.view" | "sales.edit" | "returns" | "products.manage" | "products.view" | "categories.manage"
   | "purchases.view" | "purchases.manage" | "suppliers.manage" | "customers.manage" | "inventory.view" | "inventory.adjust"
   | "transfers.request" | "transfers.approve" | "promos.manage" | "reports.view" | "reports.gst" | "locations.manage"
-  | "users.manage" | "settings.manage" | "salespeople.manage" | "dayclose" | "expenses" | "expenses.clear" | "cn.approve";
+  | "users.manage" | "settings.manage" | "salespeople.manage" | "dayclose" | "expenses" | "expenses.clear" | "cn.approve" | "offers.approve";
 
 export const PERMISSIONS: Record<Role, Permission[]> = {
   admin: ["pos", "sales.view", "sales.edit", "returns", "products.manage", "products.view", "categories.manage", "purchases.view", "purchases.manage",
     "suppliers.manage", "customers.manage", "inventory.view", "inventory.adjust", "transfers.request", "transfers.approve", "promos.manage",
-    "reports.view", "reports.gst", "locations.manage", "users.manage", "settings.manage", "salespeople.manage", "dayclose", "expenses", "expenses.clear", "cn.approve"],
+    "reports.view", "reports.gst", "locations.manage", "users.manage", "settings.manage", "salespeople.manage", "dayclose", "expenses", "expenses.clear", "cn.approve", "offers.approve"],
   manager: ["pos", "sales.view", "returns", "products.manage", "products.view", "categories.manage", "purchases.view", "purchases.manage",
     "suppliers.manage", "customers.manage", "inventory.view", "inventory.adjust", "transfers.request", "transfers.approve", "promos.manage",
     "reports.view", "salespeople.manage", "dayclose", "expenses", "expenses.clear", "cn.approve"],

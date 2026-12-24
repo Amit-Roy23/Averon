@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { Customer, Location, Salesperson, CreditNote } from "@/models";
-import { computeBill, type PromoInput } from "./billing";
+import { computeBill, applyOffers, matchGifts, type PromoInput, type ItemKind } from "./billing";
+import { activeOffers } from "./offers";
+import { stockMap } from "./catalog";
 import { loadVariants, variantLabel, mapToObj } from "./catalog";
 import { bad } from "./api";
 import { getSettings } from "./settings";
@@ -22,7 +24,7 @@ export type SaleInput = {
 };
 
 /** Builds a fully priced & taxed sale from the database (never trusts client prices). */
-export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?: { code: string; type: string; value: number } | null } = {}) {
+export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?: { code: string; type: string; value: number } | null; offersAt?: Date } = {}) {
   const settings = await getSettings();
   const loc = await Location.findById(d.location).lean();
   if (!loc || loc.type !== "store") throw bad("Billing is only possible at a store");
@@ -74,8 +76,33 @@ export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?
       product: i.product._id, variant: v._id, barcode: v.barcode, name: variantLabel(i.product, v), attrs: mapToObj(v.attrs), hsn: i.hsn,
       qty, mrp: v.mrp, unitPrice, discountPct: v.discountPct || 0, taxInclusive: i.product.taxInclusive !== false, slabs: i.slabs,
       salesperson: sp ? new Types.ObjectId(sp) : undefined, salespersonName: sp ? spName.get(String(sp)) : undefined,
+      kind: (i.product.kind || "regular") as ItemKind, brand: i.product.brand ?? undefined,
+      category: i.product.category ? String(i.product.category) : undefined, subcategory: i.product.subcategory ? String(i.product.subcategory) : undefined,
     };
   });
+  if (!lines.some((l) => l.kind !== "gift")) throw bad("Gift items cannot be billed on their own");
+
+  // ---- approved offers: discount schemes (item / brand / category / customer) and gift offers
+  const offers = await activeOffers(d.location, opts.offersAt);
+  const offered = applyOffers(lines.map((l) => ({ ...l, product: String(l.product), variant: String(l.variant) })), {
+    discounts: offers.discounts, gifts: offers.gifts, customer: customer?._id ? String(customer._id) : null,
+  });
+  const giftLines = offered.lines.filter((l) => l.kind === "gift");
+  const gm = matchGifts(offered.gifts, giftLines.map((l) => ({ variant: l.variant, qty: l.qty })));
+  if (gm.extra.length) {
+    const names = gm.extra.map((x) => lines.find((l) => String(l.variant) === x.variant)?.name).join(", ");
+    throw bad(`${names}: gift items can be given only when the bill meets a gift offer's conditions`);
+  }
+  const giftNotes: { offer: string; name: string; note: string }[] = [];
+  if (gm.missing.length) {
+    const stock = await stockMap(d.location, gm.missing.flatMap((m) => m.rewards).map((x) => new Types.ObjectId(x)));
+    for (const m of gm.missing) {
+      if (m.rewards.some((r) => (stock.get(r) || 0) > 0)) throw bad(`This bill qualifies for the gift offer “${m.name}”. The gift item must be added to the bill (${m.qty} pc).`);
+      giftNotes.push({ offer: m.offer, name: m.name, note: `Gift out of stock (${m.qty} pc not given)` });
+    }
+  }
+  const giftOf = new Map(gm.given.map((g) => [g.variant, g.name]));
+  const priced = offered.lines.map((l) => ({ ...l, product: new Types.ObjectId(l.product), variant: new Types.ObjectId(l.variant), giftOffer: l.kind === "gift" ? giftOf.get(l.variant) : undefined }));
 
   // ---- promo
   let promo: PromoInput = null;
@@ -93,7 +120,7 @@ export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?
   }
 
   const bill = computeBill({
-    lines, interState, customerDiscountPct: customer?.discountPct || 0, promo,
+    lines: priced, interState, customerDiscountPct: customer?.discountPct || 0, promo,
     discountMode: (settings.discountMode as "both" | "either") || "both",
   });
   if (promo && !bill.totals.promoApplied && bill.totals.promoMessage && !bill.totals.customerDiscountApplied) throw bad(bill.totals.promoMessage);
@@ -121,8 +148,18 @@ export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?
 
   return {
     loc, customer, interState, placeOfSupply, promoDoc, cnApply, payments, change,
-    lines: bill.lines.map(({ slabs, ...l }) => l), // eslint-disable-line @typescript-eslint/no-unused-vars
+    lines: bill.lines.map(({ slabs, brand, category, subcategory, noBillDiscount, ...l }) => l), // eslint-disable-line @typescript-eslint/no-unused-vars
     totals: bill.totals,
+    offers: [
+      ...Object.values(bill.lines.filter((l) => l.discountRule && l.lineDiscount > 0).reduce((m: Record<string, { kind: string; ref: string; name: string; amount: number }>, l) => {
+        const k = String(l.discountRule);
+        m[k] = m[k] || { kind: "discount", ref: k, name: l.discountLabel || "Discount", amount: 0 };
+        m[k].amount = round2(m[k].amount + l.lineDiscount);
+        return m;
+      }, {})),
+      ...gm.given.map((g) => ({ kind: "gift", ref: g.offer, name: g.name, qty: g.qty, item: lines.find((l) => String(l.variant) === g.variant)?.name })),
+      ...giftNotes.map((g) => ({ kind: "gift", ref: g.offer, name: g.name, qty: 0, note: g.note })),
+    ],
     salesperson: d.salesperson ? new Types.ObjectId(d.salesperson) : undefined,
     salespersonName: d.salesperson ? spName.get(String(d.salesperson)) : undefined,
   };

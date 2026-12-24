@@ -15,12 +15,16 @@ import { printElement } from "@/lib/pdf";
 type Label = { barcode: string; name: string; attrs: string; mrp: number; price: number; qty: number };
 const attrs = (o: any) => Object.entries(o || {}).filter(([k, v]) => v && k !== "colorCode").map(([, v]) => v).join(" / ");
 
-const SIZES: Record<string, { w: number; h: number; cols: number; label: string }> = {
-  "50x25": { w: 50, h: 25, cols: 1, label: "50 × 25 mm (label roll)" },
-  "38x25": { w: 38, h: 25, cols: 1, label: "38 × 25 mm (label roll)" },
-  "a4-65": { w: 38.1, h: 21.2, cols: 5, label: "A4 sheet – 65 labels" },
-  "a4-24": { w: 64, h: 33.9, cols: 3, label: "A4 sheet – 24 labels" },
+type Size = { w: number; h: number; cols: number; gap: number; label: string; roll: boolean };
+const PRESETS: Record<string, Omit<Size, "label"> & { label: string }> = {
+  "50x25": { w: 50, h: 25, cols: 1, gap: 0, roll: true, label: "Roll 50 × 25 mm (1-up)" },
+  "38x25": { w: 38, h: 25, cols: 1, gap: 0, roll: true, label: "Roll 38 × 25 mm (1-up)" },
+  "38x25x2": { w: 38, h: 25, cols: 2, gap: 2, roll: true, label: "Roll 38 × 25 mm (2-up)" },
+  "25x15x3": { w: 25, h: 15, cols: 3, gap: 2, roll: true, label: "Roll 25 × 15 mm (3-up, jewellery tag)" },
+  "a4-65": { w: 38.1, h: 21.2, cols: 5, gap: 2, roll: false, label: "A4 sheet – 65 labels (laser)" },
+  "a4-24": { w: 64, h: 33.9, cols: 3, gap: 2, roll: false, label: "A4 sheet – 24 labels (laser)" },
 };
+const SIZE_KEY = "averon.labelSize";
 
 function BarcodeSvg({ value, height }: { value: string; height: number }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -31,53 +35,66 @@ function BarcodeSvg({ value, height }: { value: string; height: number }) {
 function LabelsTab({ queue }: { queue: Label[] }) {
   const sp = useSearchParams();
   const { settings } = useSession();
+  const lp = settings?.labelPrinter;
   const [labels, setLabels] = useState<Label[]>([]);
-  const [size, setSize] = useState("50x25");
+  const [size, setSize] = useState("printer");
   const [showPrice, setShowPrice] = useState(true);
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const { data } = useApi<any>(dq.length >= 2 ? `/api/products?q=${encodeURIComponent(dq)}&limit=20` : null);
   const [qtyFor, setQtyFor] = useState<Record<string, string>>({});
+  useEffect(() => { try { const k = localStorage.getItem(SIZE_KEY); if (k && (k === "printer" || PRESETS[k])) setSize(k); } catch { /* ignore */ } }, []);
   useEffect(() => { if (queue.length) setLabels((ls) => [...ls, ...queue]); }, [queue]);
+  const merge = (ls: Label[], add: Label[]) => {
+    const out = [...ls];
+    for (const l of add) { const i = out.findIndex((x) => x.barcode === l.barcode); if (i >= 0) out[i] = { ...out[i], qty: out[i].qty + l.qty }; else out.push(l); }
+    return out;
+  };
   const addOne = (p: any, v: any) => {
     const n = Math.max(1, Number(qtyFor[v._id]) || 1);
-    setLabels((ls) => {
-      const i = ls.findIndex((l) => l.barcode === v.barcode);
-      if (i >= 0) return ls.map((l, j) => (j === i ? { ...l, qty: l.qty + n } : l));
-      return [...ls, { barcode: v.barcode, name: p.name, attrs: attrs(v.attrs), mrp: v.mrp, price: v.retailPrice, qty: n }];
-    });
+    setLabels((ls) => merge(ls, [{ barcode: v.barcode, name: p.name, attrs: attrs(v.attrs), mrp: v.mrp, price: v.retailPrice, qty: n }]));
   };
   const sheetRef = useRef<HTMLDivElement>(null);
 
-  const addProduct = (p: any, qtyFor?: (v: any) => number) => setLabels((ls) => [...ls, ...p.variants.filter((v: any) => v.active !== false).map((v: any) => ({
+  const addProduct = (p: any, qtyFor?: (v: any) => number) => setLabels((ls) => merge(ls, p.variants.filter((v: any) => v.active !== false).map((v: any) => ({
     barcode: v.barcode, name: p.name, attrs: attrs(v.attrs), mrp: v.mrp, price: v.retailPrice, qty: qtyFor ? qtyFor(v) : 1,
-  }))]);
+  }))));
 
   useEffect(() => {
-    const pid = sp.get("product"), pur = sp.get("purchase");
+    const pid = sp.get("product");
     if (pid) api(`/api/products/${pid}`).then((r) => addProduct(r.product, (v) => Math.max(1, r.stock.filter((s: any) => s.variant === v._id).reduce((a: number, s: any) => a + s.qty, 0))));
-    if (pur) api(`/api/purchases/${pur}`).then((r) => setLabels(r.purchase.items.map((i: any) => ({ barcode: i.barcode, name: i.name.replace(/\s\(.*\)$/, ""), attrs: attrs(i.attrs), mrp: 0, price: 0, qty: i.qty, _v: i.variant }))));
   }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // fill prices for purchase labels
+  // fill prices for labels added without them (from purchase invoices)
   useEffect(() => {
-    const missing = labels.filter((l) => !l.price);
+    const missing = labels.filter((l) => !l.price && !l.mrp);
     if (!missing.length) return;
     Promise.all(missing.map((l) => api(`/api/products/lookup?barcode=${encodeURIComponent(l.barcode)}`).catch(() => null))).then((rs) => {
       setLabels((ls) => ls.map((l) => { const r = rs.find((x) => x?.variant.barcode === l.barcode); return r ? { ...l, mrp: r.variant.mrp, price: r.variant.retailPrice } : l; }));
     });
   }, [labels.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const s = SIZES[size];
-  const all = labels.flatMap((l) => Array.from({ length: Math.min(500, l.qty) }, () => l));
-  const sheet = size.startsWith("a4");
-  const pageCss = sheet ? "@page { size: A4; margin: 10mm 6mm }" : `@page { size: ${s.w}mm ${s.h}mm; margin: 0 }`;
+  const s: Size = size === "printer"
+    ? { w: lp?.width || 50, h: lp?.height || 25, cols: lp?.across || 1, gap: (lp?.across || 1) > 1 ? lp?.gap ?? 2 : 0, roll: true, label: "" }
+    : PRESETS[size];
+  const all = labels.flatMap((l) => Array.from({ length: Math.max(0, Math.min(500, l.qty)) }, () => l));
+  const rollW = s.cols * s.w + (s.cols - 1) * s.gap;
+  // Roll stickers: one page = one row of the roll, so the thermal printer advances exactly one sticker (gap sensor stays in sync)
+  const pageCss = s.roll ? `@page { size: ${rollW}mm ${s.h}mm; margin: 0 }` : "@page { size: A4; margin: 10mm 6mm }";
+  const rows: Label[][] = [];
+  for (let i = 0; i < Math.min(all.length, 600); i += s.cols) rows.push(all.slice(i, i + s.cols));
+  const setSizeKeep = (k: string) => { setSize(k); try { localStorage.setItem(SIZE_KEY, k); } catch { /* ignore */ } };
+  const small = s.h < 20;
 
   return (
     <div>
-      <div className="mb-4 flex justify-end"><Button disabled={!all.length} icon={<Printer className="h-4 w-4" />} onClick={() => printElement(sheetRef.current!, pageCss)}>Print {all.length} labels</Button></div>
-      <div className="grid gap-5 lg:grid-cols-[380px_1fr]">
+      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
+        <span className="text-sm text-ink-500">{s.roll ? `Thermal roll · ${s.w}×${s.h} mm${s.cols > 1 ? ` · ${s.cols}-up` : ""} · ${rows.length} rows` : "A4 sheet"}</span>
+        <Button disabled={!all.length} icon={<Printer className="h-4 w-4" />} onClick={() => printElement(sheetRef.current!, pageCss, { thermal: s.roll })}>Print {all.length} stickers</Button>
+      </div>
+      <div className="grid gap-5 lg:grid-cols-[400px_1fr]">
         <div className="space-y-4">
+          <PurchasePicker initial={sp.get("purchase")} onAdd={(ls) => setLabels((cur) => merge(cur, ls))} />
           <Card title="Add items (each variant separately)">
             <SearchInput value={q} onChange={setQ} placeholder="Search product or barcode" />
             {data && (
@@ -101,19 +118,24 @@ function LabelsTab({ queue }: { queue: Label[] }) {
               </div>
             )}
           </Card>
-          <Card title="Layout">
+          <Card title="Sticker size">
             <div className="space-y-3">
-              <Field label="Label size"><Select value={size} onChange={(e) => setSize(e.target.value)}>{Object.entries(SIZES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</Select></Field>
-              <Toggle checked={showPrice} onChange={setShowPrice} label="Show price" />
+              <Field label="Printer / roll" hint={size === "printer" ? "Change the roll size in Settings → Sticker printer" : undefined}>
+                <Select value={size} onChange={(e) => setSizeKeep(e.target.value)}>
+                  <option value="printer">Sticker printer roll ({lp?.width || 50} × {lp?.height || 25} mm{(lp?.across || 1) > 1 ? `, ${lp?.across}-up` : ""}) – from Settings</option>
+                  {Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </Select>
+              </Field>
+              <Toggle checked={showPrice} onChange={setShowPrice} label="Print MRP" />
             </div>
           </Card>
-          <Card title={`Queue (${labels.length})`} padded={false}>
-            {!labels.length ? <Empty icon={<Search className="h-7 w-7" />} title="No labels queued" /> : (
-              <ul className="divide-y divide-cream-200">{labels.map((l, i) => (
+          <Card title={`Queue (${labels.length} items · ${all.length} stickers)`} padded={false} actions={labels.length > 0 && <button className="text-xs text-red-700 hover:underline" onClick={() => setLabels([])}>Clear</button>}>
+            {!labels.length ? <Empty icon={<Search className="h-7 w-7" />} title="No stickers queued" text="Pick a purchase invoice above or search items." /> : (
+              <ul className="max-h-[28rem] divide-y divide-cream-200 overflow-y-auto">{labels.map((l, i) => (
                 <li key={i} className="flex items-center justify-between gap-2 px-4 py-2 text-sm">
-                  <span className="min-w-0"><span className="block truncate">{l.name}</span><span className="text-xs text-ink-500">{l.attrs} · {l.barcode}</span></span>
-                  <span className="flex items-center gap-1"><Input className="h-9 w-16 py-1 text-center" inputMode="numeric" value={l.qty} onChange={(e) => setLabels(labels.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)))} />
-                    <button onClick={() => setLabels(labels.filter((_, j) => j !== i))} className="p-1 text-ink-400 hover:text-red-600"><Trash2 className="h-4 w-4" /></button></span>
+                  <span className="min-w-0"><span className="block truncate">{l.name}</span><span className="text-xs text-ink-500">{l.attrs ? `${l.attrs} · ` : ""}{l.barcode}{l.mrp ? ` · MRP ${inr(l.mrp)}` : ""}</span></span>
+                  <span className="flex items-center gap-1"><Input className="h-9 w-16 py-1 text-center" inputMode="numeric" value={l.qty} onChange={(e) => setLabels(labels.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value.replace(/\D/g, "")) || 0 } : x)))} aria-label="Sticker count" />
+                    <button onClick={() => setLabels(labels.filter((_, j) => j !== i))} className="p-1 text-ink-400 hover:text-red-600" aria-label="Remove"><Trash2 className="h-4 w-4" /></button></span>
                 </li>
               ))}</ul>
             )}
@@ -121,20 +143,89 @@ function LabelsTab({ queue }: { queue: Label[] }) {
         </div>
         <Card title="Preview">
           <div className="overflow-auto">
-            <div ref={sheetRef} style={{ display: "grid", gridTemplateColumns: `repeat(${s.cols}, ${s.w}mm)`, gap: sheet ? "0 2mm" : 0, background: "#fff" }}>
-              {all.slice(0, 600).map((l, i) => (
-                <div key={i} style={{ width: `${s.w}mm`, height: `${s.h}mm`, padding: "1.2mm 1.5mm", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontFamily: "Arial", color: "#000", breakAfter: sheet ? "auto" : "page", border: "1px dashed #eee" }}>
-                  <div style={{ fontSize: 7, fontWeight: 700, letterSpacing: 1 }}>{(settings?.businessName || "AVERON").toUpperCase()}</div>
-                  <div style={{ fontSize: 7, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%" }}>{l.name}{l.attrs ? ` · ${l.attrs}` : ""}</div>
-                  <BarcodeSvg value={l.barcode} height={s.h > 30 ? 34 : 22} />
-                  {showPrice && <div style={{ fontSize: 8, fontWeight: 700 }}>{l.mrp ? `MRP ${inr(l.mrp)}` : inr(l.price)}</div>}
+            <div ref={sheetRef} style={{ background: "#fff", width: s.roll ? `${rollW}mm` : undefined }}>
+              {s.roll ? rows.map((row, r) => (
+                <div key={r} style={{ display: "flex", gap: `${s.gap}mm`, width: `${rollW}mm`, height: `${s.h}mm`, breakAfter: r < rows.length - 1 ? "page" : "auto", pageBreakAfter: r < rows.length - 1 ? "always" : "auto", overflow: "hidden" }}>
+                  {row.map((l, i) => <Sticker key={i} l={l} s={s} small={small} showPrice={showPrice} biz={settings?.businessName} />)}
                 </div>
-              ))}
+              )) : (
+                <div style={{ display: "grid", gridTemplateColumns: `repeat(${s.cols}, ${s.w}mm)`, gap: `0 ${s.gap}mm` }}>
+                  {all.slice(0, 600).map((l, i) => <Sticker key={i} l={l} s={s} small={small} showPrice={showPrice} biz={settings?.businessName} />)}
+                </div>
+              )}
             </div>
           </div>
         </Card>
       </div>
     </div>
+  );
+}
+
+function Sticker({ l, s, small, showPrice, biz }: { l: Label; s: Size; small: boolean; showPrice: boolean; biz?: string }) {
+  return (
+    <div className="sticker" style={{ width: `${s.w}mm`, height: `${s.h}mm`, padding: "1mm 1.2mm", overflow: "hidden", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontFamily: "Arial", color: "#000", flex: "none", outline: "1px dashed #eee", outlineOffset: -1, boxSizing: "border-box" }}>
+      {!small && <div style={{ fontSize: 7, fontWeight: 700, letterSpacing: 1, lineHeight: 1.1 }}>{(biz || "AVERON").toUpperCase()}</div>}
+      <div style={{ fontSize: small ? 5.5 : 7, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "100%", lineHeight: 1.15 }}>{l.name}{l.attrs ? ` · ${l.attrs}` : ""}</div>
+      <BarcodeSvg value={l.barcode} height={s.h > 30 ? 34 : s.h >= 20 ? 22 : 12} />
+      {showPrice && <div style={{ fontSize: small ? 6.5 : 8, fontWeight: 700, lineHeight: 1.1 }}>MRP {inr(l.mrp || l.price)} <span style={{ fontWeight: 400, fontSize: small ? 5 : 6 }}>(incl. GST)</span></div>}
+    </div>
+  );
+}
+
+/** Pick one or more purchase invoices, tick the items and print MRP stickers (default = purchased qty) */
+function PurchasePicker({ initial, onAdd }: { initial: string | null; onAdd: (ls: Label[]) => void }) {
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q);
+  const { data } = useApi<any>(`/api/purchases${qs({ q: dq, limit: 15 })}`);
+  const [open, setOpen] = useState<Record<string, any>>({});
+  const [pick, setPick] = useState<Record<string, { on: boolean; qty: string }>>({});
+  const load = async (id: string) => {
+    if (open[id]) { const n = { ...open }; delete n[id]; setOpen(n); return; }
+    const r = await api(`/api/purchases/${id}`);
+    setOpen((o) => ({ ...o, [id]: r.purchase }));
+    setPick((pk) => { const n = { ...pk }; r.purchase.items.forEach((i: any, k: number) => { n[`${id}:${k}`] = { on: true, qty: String(i.qty) }; }); return n; });
+  };
+  useEffect(() => { if (initial) load(initial); }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = Object.entries(open).flatMap(([id, p]: [string, any]) => p.items.map((i: any, k: number) => ({ i, key: `${id}:${k}` })).filter((x: any) => pick[x.key]?.on && Number(pick[x.key].qty) > 0));
+  const count = chosen.reduce((a, x) => a + Number(pick[x.key].qty), 0);
+  const add = () => {
+    onAdd(chosen.map(({ i, key }) => ({ barcode: i.barcode, name: i.name.replace(/\s\(.*\)$/, ""), attrs: attrs(i.attrs), mrp: i.mrp || 0, price: i.retailPrice || 0, qty: Number(pick[key].qty) })));
+    setOpen({}); setPick({});
+  };
+  const setAll = (id: string, on: boolean) => setPick((pk) => { const n = { ...pk }; open[id].items.forEach((_: any, k: number) => { n[`${id}:${k}`] = { ...(n[`${id}:${k}`] || { qty: "1" }), on }; }); return n; });
+  return (
+    <Card title="From purchase invoice" actions={count > 0 && <Button size="sm" onClick={add}>Add {count} stickers</Button>}>
+      <p className="mb-2 text-xs text-ink-500">For goods received without a barcode: pick one or more purchase invoices, tick the items and set how many stickers each needs.</p>
+      <SearchInput value={q} onChange={setQ} placeholder="Purchase no., supplier or bill no." />
+      <div className="mt-2 max-h-[24rem] space-y-1.5 overflow-y-auto">
+        {!data ? <Loading /> : !data.purchases?.length ? <p className="px-1 py-2 text-sm text-ink-500">No purchase invoices</p> : data.purchases.map((p: any) => {
+          const o = open[p._id];
+          return (
+            <div key={p._id} className={clsx("rounded-xl border", o ? "border-brand-300 bg-brand-50/30" : "border-cream-300")}>
+              <button type="button" onClick={() => load(p._id)} className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left" aria-expanded={!!o}>
+                <span className="min-w-0"><span className="block truncate text-sm font-medium">{p.number}{p.supplierInvoiceNo ? ` · Bill ${p.supplierInvoiceNo}` : ""}</span><span className="block truncate text-xs text-ink-500">{p.supplier?.name || p.supplierName} · {fmtDate(p.invoiceDate || p.createdAt)} · {inr(p.total)}</span></span>
+                <input type="checkbox" readOnly checked={!!o} className="h-4 w-4 accent-brand-700" tabIndex={-1} />
+              </button>
+              {o && (
+                <div className="border-t border-cream-200 px-2 pb-2">
+                  <div className="flex justify-end gap-3 px-1 py-1 text-xs"><button className="text-brand-700 hover:underline" onClick={() => setAll(p._id, true)}>Select all</button><button className="text-ink-500 hover:underline" onClick={() => setAll(p._id, false)}>None</button></div>
+                  {o.items.map((i: any, k: number) => {
+                    const key = `${p._id}:${k}`, v = pick[key] || { on: false, qty: String(i.qty) };
+                    return (
+                      <label key={key} className="flex items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-white">
+                        <input type="checkbox" className="h-4 w-4 shrink-0 accent-brand-700" checked={v.on} onChange={(e) => setPick({ ...pick, [key]: { ...v, on: e.target.checked } })} />
+                        <span className="min-w-0 flex-1"><span className="block truncate text-sm">{i.name}</span><span className="text-xs text-ink-500">{i.barcode} · bought {i.qty}{i.mrp ? ` · MRP ${inr(i.mrp)}` : ""}</span></span>
+                        <Input className="h-8 w-14 py-0.5 text-center" inputMode="numeric" value={v.qty} onChange={(e) => setPick({ ...pick, [key]: { on: true, qty: e.target.value.replace(/\D/g, "") } })} aria-label="Stickers" />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Card>
   );
 }
 

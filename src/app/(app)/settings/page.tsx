@@ -20,7 +20,9 @@ export default function SettingsPage() {
   const setM = (k: string, v: any) => setS({ ...s, smtp: { ...s.smtp, [k]: v } });
   async function save() {
     setBusy(true);
-    try { await api("/api/settings", { method: "PUT", body: { ...s, creditNoteValidityDays: Number(s.creditNoteValidityDays) || 0, smtp: { ...s.smtp, port: Number(s.smtp?.port) || undefined } } }); toast("Settings saved"); mutate(); reload(); }
+    const lp = s.labelPrinter || {};
+    const mm = (v: any, d: number, min = 10, max = 200) => Math.min(max, Math.max(min, Number(v) || d));
+    try { await api("/api/settings", { method: "PUT", body: { ...s, labelPrinter: { width: mm(lp.width, 50), height: mm(lp.height, 25), across: Math.min(4, Math.max(1, Number(lp.across) || 1)), gap: mm(lp.gap, 2, 0, 20), transportWidth: mm(lp.transportWidth, 100, 40), transportHeight: mm(lp.transportHeight, 75, 30, 300) }, creditNoteValidityDays: Number(s.creditNoteValidityDays) || 0, smtp: { ...s.smtp, port: Number(s.smtp?.port) || undefined } } }); toast("Settings saved"); mutate(); reload(); }
     catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
   }
   async function testMail() {
@@ -30,7 +32,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader title="Settings" actions={tab !== "gst" && tab !== "backup" && <Button loading={busy} onClick={save} icon={<Save className="h-4 w-4" />}>Save</Button>} />
-      <Segmented className="mb-4 flex-wrap" value={tab} onChange={setTab} options={[{ value: "business", label: "Business" }, { value: "billing", label: "Billing" }, { value: "gst", label: "GST rates" }, { value: "whatsapp", label: "WhatsApp" }, { value: "email", label: "E-mail" }, { value: "backup", label: "Backup" }]} />
+      <Segmented className="mb-4 flex-wrap" value={tab} onChange={setTab} options={[{ value: "business", label: "Business" }, { value: "billing", label: "Billing" }, { value: "gst", label: "GST rates" }, { value: "printers", label: "Sticker printer" }, { value: "whatsapp", label: "WhatsApp" }, { value: "email", label: "E-mail" }, { value: "backup", label: "Backup" }]} />
       {tab === "business" && (
         <Card><div className="grid gap-4 sm:grid-cols-2">
           <Field label="Business name"><Input value={s.businessName || ""} onChange={set("businessName")} /></Field>
@@ -53,6 +55,19 @@ export default function SettingsPage() {
         </div></Card>
       )}
       {tab === "gst" && <TaxClasses />}
+      {tab === "printers" && (
+        <Card title="Thermal sticker printer (roll labels)">
+          <p className="mb-4 text-sm text-ink-500">Enter the size of the sticker roll loaded in the thermal label printer (TSC, Zebra, TVS, Honeywell…). MRP stickers and transport stickers print exactly one roll row per page, so the printer stays in sync with the gaps between stickers. Set the same size in the printer driver.</p>
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="MRP sticker width (mm)"><Input inputMode="decimal" value={s.labelPrinter?.width ?? 50} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, width: e.target.value } })} /></Field>
+            <Field label="MRP sticker height (mm)"><Input inputMode="decimal" value={s.labelPrinter?.height ?? 25} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, height: e.target.value } })} /></Field>
+            <Field label="Stickers across the roll"><Select value={s.labelPrinter?.across ?? 1} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, across: Number(e.target.value) } })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n}-up</option>)}</Select></Field>
+            <Field label="Gap between (mm)"><Input inputMode="decimal" value={s.labelPrinter?.gap ?? 2} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, gap: e.target.value } })} /></Field>
+            <Field label="Transport sticker width (mm)"><Input inputMode="decimal" value={s.labelPrinter?.transportWidth ?? 100} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, transportWidth: e.target.value } })} /></Field>
+            <Field label="Transport sticker height (mm)"><Input inputMode="decimal" value={s.labelPrinter?.transportHeight ?? 75} onChange={(e) => setS({ ...s, labelPrinter: { ...s.labelPrinter, transportHeight: e.target.value } })} /></Field>
+          </div>
+        </Card>
+      )}
       {tab === "whatsapp" && (
         <Card><div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2"><Toggle checked={!!s.whatsapp?.enabled} onChange={(v) => setW("enabled", v)} label="Enable WhatsApp Business API (Meta Cloud API)" description="Invoices, credit notes and OTPs are sent from your own WhatsApp Business number" /></div>

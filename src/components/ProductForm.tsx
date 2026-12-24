@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Copy, Trash2, Wand2, List } from "lucide-react";
 import { clsx } from "clsx";
-import { Badge, Button, Field, Input, Select, Toggle, useToast } from "./ui";
+import { Badge, Button, Field, Input, Segmented, Select, Toggle, useToast } from "./ui";
 import { useSession } from "./session";
+import { BarcodeField } from "./BarcodeField";
 import { api, useApi } from "@/lib/client";
 
 type Variant = { _id?: string; barcode: string; attrs: Record<string, string>; mrp: string; retailPrice: string; wholesalePrice: string; discountPct: string; costPrice: string; active?: boolean; stock?: number };
@@ -60,14 +61,15 @@ function StepTitle({ n, children, className }: { n: number; children: React.Reac
 
 export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { initial?: any; onSaved: (p: any) => void; defaultBarcode?: string; compact?: boolean }) {
   const { toast } = useToast();
-  const { locations, activeLoc } = useSession();
+  const { locations, activeLoc, user } = useSession();
+  const isAdmin = user.role === "admin";
   const { data: cats } = useApi<{ categories: any[] }>("/api/categories");
   const { data: tax } = useApi<{ taxClasses: any[] }>("/api/tax-classes");
   const [f, setF] = useState(() => ({
     name: initial?.name || "", articleNo: initial?.articleNo || "", brand: initial?.brand || "", branded: initial?.branded ?? !!defaultBarcode,
     category: initial?.category?._id || initial?.category || "", subcategory: initial?.subcategory?._id || initial?.subcategory || "",
     attrs: (initial?.attrs || {}) as Record<string, string>, hsn: initial?.hsn || "", taxClass: initial?.taxClass || "", taxInclusive: initial?.taxInclusive ?? true,
-    reorderLevel: String(initial?.reorderLevel ?? ""), active: initial?.active ?? true,
+    reorderLevel: String(initial?.reorderLevel ?? ""), active: initial?.active ?? true, kind: (initial?.kind || "regular") as "regular" | "gift" | "bag",
   }));
   const [variants, setVariants] = useState<Variant[]>(() => initial?.variants?.length
     ? initial.variants.map((v: any) => ({ ...v, mrp: String(v.mrp ?? ""), retailPrice: String(v.retailPrice ?? ""), wholesalePrice: String(v.wholesalePrice ?? ""), discountPct: String(v.discountPct ?? ""), costPrice: String(v.costPrice ?? "") }))
@@ -173,6 +175,13 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
 
       <section>
         <StepTitle n={1}>{singular(cat.name)} details</StepTitle>
+        <div className="mb-4">
+          <div className="label">Item type</div>
+          <Segmented value={f.kind} onChange={(k) => { setF({ ...f, kind: k }); if (k !== "regular") setVariants((vs) => vs.map((v) => ({ ...v, mrp: k === "gift" ? "1" : "0.01", retailPrice: k === "gift" ? "1" : "0.01", wholesalePrice: k === "gift" ? "1" : "0.01", discountPct: "" }))); }}
+            options={[{ value: "regular", label: "Regular item" }, { value: "gift", label: "Gift item (₹1)" }, { value: "bag", label: "Shopping bag (₹0.01)" }]} />
+          {f.kind === "gift" && <p className="mt-1.5 text-xs text-ink-500">MRP ₹1 including GST. Kept in stock by barcode and given only through approved gift offers. It can never be billed on its own.</p>}
+          {f.kind === "bag" && <p className="mt-1.5 text-xs text-ink-500">Price ₹0.01. Added to a bill only when its barcode is scanned as an item. No discounts apply.</p>}
+        </div>
         <div className={grid}>
           {productDefs.map((d) => <Field key={d.key} label={d.label} required={d.required}><AttrInput def={d} value={f.attrs[d.key]} onChange={(v) => setF({ ...f, attrs: { ...f.attrs, [d.key]: v } })} /></Field>)}
           <div className="flex items-end pb-2"><Toggle checked={f.branded} onChange={(v) => setF({ ...f, branded: v })} label="Branded product" description="Uses the supplier's barcode" /></div>
@@ -212,7 +221,7 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
             </div>
           </div>
         )}
-        {!f.branded && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500"><Wand2 className="h-3.5 w-3.5" />Leave barcode empty: a unique barcode is generated for each variant.</p>}
+        {!f.branded && <p className="mb-3 flex items-center gap-1.5 text-xs text-ink-500"><Wand2 className="h-3.5 w-3.5" />Type or scan your own item code, tap the wand to generate one, or leave it empty: a unique barcode is generated on save.</p>}
         <div className="space-y-3">
           {variants.map((v, i) => (
             <div key={v._id || i} className="rounded-2xl border border-cream-300 bg-cream-50/60 p-3">
@@ -225,11 +234,11 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
               </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8">
                 {variantDefs.map((d) => <Field key={d.key} label={d.label}><AttrInput def={d} value={v.attrs[d.key]} onChange={(x) => setV(i, { attrs: { ...v.attrs, [d.key]: x } })} /></Field>)}
-                <Field label={`Barcode${f.branded ? " *" : ""}`} className="col-span-2 sm:col-span-1"><Input value={v.barcode} disabled={!!v._id && !!v.stock} onChange={(e) => setV(i, { barcode: e.target.value.trim() })} placeholder={f.branded ? "Scan supplier barcode" : "Auto"} /></Field>
-                <Field label="MRP"><Input inputMode="decimal" value={v.mrp} onChange={(e) => setV(i, { mrp: e.target.value })} /></Field>
-                <Field label="Retail price *"><Input inputMode="decimal" value={v.retailPrice} onChange={(e) => setV(i, { retailPrice: e.target.value })} placeholder={v.mrp || ""} /></Field>
-                <Field label="Wholesale"><Input inputMode="decimal" value={v.wholesalePrice} onChange={(e) => setV(i, { wholesalePrice: e.target.value })} /></Field>
-                <Field label="Discount %"><Input inputMode="decimal" value={v.discountPct} onChange={(e) => setV(i, { discountPct: e.target.value })} /></Field>
+                <Field label={`Barcode${f.branded ? " *" : ""}`} className="col-span-2 sm:col-span-1"><BarcodeField value={v.barcode} disabled={!!v._id && !!v.stock} onChange={(b) => setV(i, { barcode: b })} placeholder={f.branded ? "Scan / type supplier barcode" : "Type, scan or leave empty"} productId={initial?._id} siblings={variants.filter((_, j) => j !== i).map((x) => x.barcode).filter(Boolean)} /></Field>
+                <Field label="MRP"><Input inputMode="decimal" disabled={f.kind !== "regular"} value={v.mrp} onChange={(e) => setV(i, { mrp: e.target.value })} /></Field>
+                <Field label="Retail price *"><Input inputMode="decimal" disabled={f.kind !== "regular"} value={v.retailPrice} onChange={(e) => setV(i, { retailPrice: e.target.value })} placeholder={v.mrp || ""} /></Field>
+                <Field label="Wholesale"><Input inputMode="decimal" disabled={f.kind !== "regular"} value={v.wholesalePrice} onChange={(e) => setV(i, { wholesalePrice: e.target.value })} /></Field>
+                <Field label="Discount %" hint={!isAdmin ? "Admin only – use Offers & Discounts" : undefined}><Input inputMode="decimal" disabled={!isAdmin || f.kind !== "regular"} value={v.discountPct} onChange={(e) => setV(i, { discountPct: e.target.value })} /></Field>
                 <Field label="Cost price"><Input inputMode="decimal" value={v.costPrice} onChange={(e) => setV(i, { costPrice: e.target.value })} /></Field>
                 {!initial && <Field label="Opening qty"><Input inputMode="numeric" value={opening.qty[i] || ""} onChange={(e) => setOpening({ ...opening, qty: { ...opening.qty, [i]: e.target.value } })} /></Field>}
                 {initial?._id && v._id && <div className="flex items-end pb-2"><Toggle checked={v.active !== false} onChange={(x) => setV(i, { active: x })} label="Active" /></div>}

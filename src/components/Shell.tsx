@@ -3,12 +3,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
-  LayoutDashboard, ScanBarcode, ReceiptText, Undo2, Moon, Package, Boxes, ArrowLeftRight, ShoppingBag, Barcode, Users, Truck,
+  LayoutDashboard, Wallet, ScanBarcode, ReceiptText, Undo2, Moon, Package, Boxes, ArrowLeftRight, ShoppingBag, Barcode, Users, Truck,
   BarChart3, Landmark, FolderTree, TicketPercent, Store, UserCog, BadgeCheck, Settings, LogOut, Menu, X, ChevronDown, MapPin, Check,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Logo } from "./Logo";
 import { useSession } from "./session";
+import { CnApprovals } from "./CnApprovals";
 import { useClickOutside, useToast } from "./ui";
 import { api } from "@/lib/client";
 import { ROLE_LABEL, type Permission } from "@/lib/constants";
@@ -21,6 +22,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
     { href: "/sales", label: "Invoices", icon: ReceiptText, perm: "sales.view" },
     { href: "/returns", label: "Returns & Credit Notes", icon: Undo2, perm: "returns" },
     { href: "/day-close", label: "Day Close", icon: Moon, perm: "dayclose" },
+    { href: "/expenses", label: "Expenses", icon: Wallet, perm: "expenses" },
   ] },
   { group: "Inventory", items: [
     { href: "/products", label: "Products", icon: Package, perm: ["products.view", "products.manage"] },
@@ -39,7 +41,7 @@ const NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: "Administration", items: [
     { href: "/categories", label: "Categories & Attributes", icon: FolderTree, perm: "categories.manage" },
-    { href: "/promos", label: "Promo Codes", icon: TicketPercent, perm: "promos.manage" },
+    { href: "/offers", label: "Offers & Discounts", icon: TicketPercent, perm: "promos.manage" },
     { href: "/admin/salespeople", label: "Salespeople", icon: BadgeCheck, perm: "salespeople.manage" },
     { href: "/admin/locations", label: "Stores & Godowns", icon: Store, perm: "locations.manage" },
     { href: "/admin/users", label: "Users & Roles", icon: UserCog, perm: "users.manage" },
@@ -192,6 +194,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="lg:hidden"><Logo compact /></div>
         <LocationSwitcher />
         <div className="flex-1" />
+        <CnApprovals />
         <UserMenu />
       </header>
 

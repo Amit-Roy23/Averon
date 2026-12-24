@@ -15,7 +15,7 @@ export const GET = route(async ({ req, user }) => {
   if (sp.get("status")) f.paymentStatus = sp.get("status") === "due" ? { $in: ["unpaid", "partial"] } : sp.get("status");
   if (sp.get("from")) { const r = dayRange(sp.get("from")!, sp.get("to") || undefined); f.invoiceDate = { $gte: r.start, $lte: r.end }; }
   if (sp.get("q")) { const r = new RegExp(escapeRegex(sp.get("q")!), "i"); f.$or = [{ number: r }, { supplierInvoiceNo: r }]; }
-  const purchases = await Purchase.find(f).select("-items").populate("supplier", "name").populate("location", "name").sort({ createdAt: -1 }).limit(500).lean();
+  const purchases = await Purchase.find(f).select("-items").populate("supplier", "name").populate("location", "name").sort({ createdAt: -1 }).limit(Math.min(500, Number(sp.get("limit")) || 500)).lean();
   const due = purchases.reduce((s, p) => s + Math.max(0, (p.total || 0) - (p.paidAmount || 0)), 0);
   return { purchases, totals: { count: purchases.length, amount: round2(purchases.reduce((s, p) => s + (p.total || 0), 0)), due: round2(due) } };
 }, { perm: "purchases.view" });
@@ -35,7 +35,7 @@ export const POST = route(async ({ req, user }) => {
   const _id = new Types.ObjectId();
   const number = await nextDocNumber("PUR");
   await applyStock(items.map((i) => ({ location: d.location, product: i.product, variant: i.variant, change: i.qty, kind: "purchase", refType: "Purchase", ref: _id, refNo: number, user: user.id })));
-  await updatePricing(items);
+  await updatePricing(items, { allowDiscount: user.role === "admin" });
   const p = await Purchase.create({
     _id, number, location: d.location, supplier: d.supplier, supplierInvoiceNo: d.supplierInvoiceNo, invoiceDate: d.invoiceDate ? new Date(d.invoiceDate) : new Date(),
     dueDate: d.dueDate || undefined, items: items.map(({ _pricing, ...i }) => i), taxable, tax, otherCharges: other, total, // eslint-disable-line @typescript-eslint/no-unused-vars

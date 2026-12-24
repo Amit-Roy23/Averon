@@ -34,14 +34,46 @@ export async function elementToPdf(el: HTMLElement, paper: Paper): Promise<Blob>
   }
 }
 
-/** Print only the given element using the template's paper size */
-export function printElement(el: HTMLElement, pageCss: string) {
+/**
+ * Print only the given element.
+ * The element is cloned into a body-level container and everything else is removed from the
+ * print layout (display:none), so the page is exactly as tall as the document – essential for
+ * roll-paper thermal printers. `@page { size: 80mm auto }` is not valid CSS, so for roll paper
+ * the real height is measured and written in mm.
+ */
+export function printElement(el: HTMLElement, pageCss: string, opts: { thermal?: boolean } = {}) {
+  document.getElementById("print-page-size")?.remove();
+  document.querySelectorAll(".print-root").forEach((e) => e.remove());
+  const root = document.createElement("div");
+  root.className = "print-root" + (opts.thermal || / auto\s*;/.test(pageCss) ? " print-thermal" : "");
+  const clone = el.cloneNode(true) as HTMLElement;
+  clone.style.transform = "none";
+  clone.classList.remove("print-area");
+  root.appendChild(clone);
+  document.body.appendChild(root);
+  let css = pageCss;
+  const m = pageCss.match(/size:\s*([\d.]+mm)\s+auto/);
+  if (m) {
+    // measure at print width (thermal styles apply via .print-thermal) and add a little feed
+    const hMm = Math.ceil((clone.getBoundingClientRect().height * 25.4) / 96) + 8;
+    css = pageCss.replace(/size:\s*[\d.]+mm\s+auto/, `size: ${m[1]} ${Math.max(hMm, 40)}mm`);
+  }
   const style = document.createElement("style");
   style.id = "print-page-size";
-  document.getElementById("print-page-size")?.remove();
-  style.textContent = pageCss;
+  style.textContent = css;
   document.head.appendChild(style);
-  document.querySelectorAll(".print-area").forEach((e) => e.classList.remove("print-area"));
-  el.classList.add("print-area");
-  setTimeout(() => window.print(), 50);
+  document.documentElement.classList.add("printing");
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    document.documentElement.classList.remove("printing");
+    root.remove();
+  };
+  window.addEventListener("afterprint", cleanup, { once: true });
+  setTimeout(() => {
+    window.print();
+    // Safari / some Android builds never fire afterprint
+    setTimeout(cleanup, 60000);
+  }, 80);
 }

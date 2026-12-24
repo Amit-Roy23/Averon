@@ -26,7 +26,7 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
           <Link href={`/inventory?tab=ledger&product=${p._id}`}><Button variant="ghost" icon={<History className="h-4 w-4" />}>Stock history</Button></Link>
         </>} />
       <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
-        <Card>{can("products.manage") ? <ProductForm key={p.updatedAt} initial={initial} onSaved={() => mutate()} /> : (
+        <Card title={can("products.manage") ? "Edit product" : undefined}>{can("products.manage") ? <ProductForm key={p.updatedAt} initial={initial} onSaved={() => mutate()} /> : (
           <ul className="divide-y divide-cream-200">{p.variants.map((v: any) => <li key={v._id} className="flex justify-between py-2 text-sm"><span>{v.barcode} · {Object.values(v.attrs).join(" / ")}</span><span>{inr(v.retailPrice)}</span></li>)}</ul>
         )}</Card>
         <Card title="Stock by location" padded={false}>

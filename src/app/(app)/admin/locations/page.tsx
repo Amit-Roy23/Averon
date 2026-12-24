@@ -83,7 +83,9 @@ function LocationModal({ value, onClose, onSaved }: any) {
         {store && <>
           <Field label="Email"><Input value={l.email || ""} onChange={set("email")} /></Field>
           <Field label="UPI ID (printed)"><Input value={l.upiId || ""} onChange={set("upiId")} /></Field>
-          <Field label="Printer"><Select value={l.printer} onChange={set("printer")}><option value="laser">Laser / inkjet (A4/A5)</option><option value="thermal">Thermal receipt</option></Select></Field>
+          <Field label="Default printer" hint="Both printers can be used at the counter – pick per bill"><Select value={l.printer} onChange={(e) => { const p = e.target.value; setL({ ...l, printer: p, invoiceTemplate: p === "thermal" ? (l.thermalTemplate || 7) : (l.laserTemplate || 1) }); }}><option value="laser">Laser / inkjet (A4/A5)</option><option value="thermal">Thermal receipt</option></Select></Field>
+          <Field label="Laser template"><Select value={l.laserTemplate || (l.invoiceTemplate <= 6 ? l.invoiceTemplate : 1)} onChange={(e) => { const v = Number(e.target.value); setL({ ...l, laserTemplate: v, ...(l.printer === "laser" ? { invoiceTemplate: v } : {}) }); }}>{INVOICE_TEMPLATES.filter((t) => t.printer === "laser").map((t) => <option key={t.id} value={t.id}>{t.id}. {t.name}</option>)}</Select></Field>
+          <Field label="Thermal template"><Select value={l.thermalTemplate || (l.invoiceTemplate >= 7 ? l.invoiceTemplate : 7)} onChange={(e) => { const v = Number(e.target.value); setL({ ...l, thermalTemplate: v, ...(l.printer === "thermal" ? { invoiceTemplate: v } : {}) }); }}>{INVOICE_TEMPLATES.filter((t) => t.printer === "thermal").map((t) => <option key={t.id} value={t.id}>{t.id}. {t.name}</option>)}</Select></Field>
           <Field label="After saving a bill"><Select value={l.afterBillAction} onChange={set("afterBillAction")}><option value="ask">Ask operator</option><option value="print">Print automatically</option><option value="whatsapp">Send WhatsApp automatically</option><option value="both">Print + WhatsApp</option></Select></Field>
           <Field label="Terms printed on invoice" className="sm:col-span-2"><Textarea value={l.terms || ""} onChange={set("terms")} /></Field>
           <Field label="Footer note" className="sm:col-span-1"><Input value={l.footerNote || ""} onChange={set("footerNote")} /></Field>
@@ -96,7 +98,7 @@ function LocationModal({ value, onClose, onSaved }: any) {
           <h3 className="mb-3 font-semibold">Invoice template</h3>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {INVOICE_TEMPLATES.filter((t) => t.printer === l.printer).concat(INVOICE_TEMPLATES.filter((t) => t.printer !== l.printer)).map((t) => (
-              <button key={t.id} type="button" onClick={() => setL({ ...l, invoiceTemplate: t.id, printer: t.printer })}
+              <button key={t.id} type="button" onClick={() => setL({ ...l, invoiceTemplate: t.id, printer: t.printer, ...(t.printer === "thermal" ? { thermalTemplate: t.id } : { laserTemplate: t.id }) })}
                 className={clsx("overflow-hidden rounded-2xl border-2 text-left transition", l.invoiceTemplate === t.id ? "border-brand-600 ring-4 ring-brand-100" : "border-cream-300 hover:border-brand-300")}>
                 <div className="relative h-44 overflow-hidden bg-cream-200">
                   <div className="pointer-events-none absolute left-1/2 top-2 origin-top -translate-x-1/2" style={{ transform: `translateX(-50%) scale(${t.paper === "a4" ? 0.2 : t.paper === "a5" ? 0.28 : 0.5})` }}>

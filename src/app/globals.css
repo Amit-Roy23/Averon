@@ -63,10 +63,16 @@ body { -webkit-font-smoothing: antialiased; }
 .animate-slide-up { animation: slide-up .22s cubic-bezier(.2,.8,.2,1) both; }
 .animate-fade-in { animation: fade-in .18s ease both; }
 
-/* Printing: only the element marked .print-area is printed */
+/* Printing: printElement() clones the document into .print-root; everything else is removed from the print layout */
+.print-root { position: fixed; left: -20000px; top: 0; background: #fff; }
 @media print {
-  body * { visibility: hidden !important; }
-  .print-area, .print-area * { visibility: visible !important; }
-  .print-area { position: absolute !important; left: 0; top: 0; margin: 0 !important; box-shadow: none !important; transform: none !important; }
+  html.printing, html.printing body { margin: 0 !important; padding: 0 !important; background: #fff !important; min-height: 0 !important; height: auto !important; }
+  html.printing body > *:not(.print-root) { display: none !important; }
+  html.printing .print-root { position: static !important; left: auto; }
+  html.printing .print-root > * { box-shadow: none !important; transform: none !important; margin: 0 !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .no-print { display: none !important; }
 }
+
+/* roll stickers: no preview guides on paper */
+@media print { .sticker { outline: none !important; } }

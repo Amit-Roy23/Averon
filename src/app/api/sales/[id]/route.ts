@@ -22,7 +22,7 @@ export const PUT = route<{ id: string }>(async ({ req, params, user }) => {
   d.location = String(sale.location);
   const cn = sale.creditNoteApplied?.amount ? sale.creditNoteApplied : null;
   const b = await buildSale({ ...d, creditNote: null, payments: [...(d.payments || []).filter((p) => p.mode !== "credit_note"), ...(cn ? [{ mode: "credit_note_kept", amount: cn.amount || 0 }] : [])] },
-    user, { keepPromo: sale.promo?.code ? { code: sale.promo.code, type: sale.promo.type || "percent", value: sale.promo.value || 0 } : null });
+    user, { keepPromo: sale.promo?.code ? { code: sale.promo.code, type: sale.promo.type || "percent", value: sale.promo.value || 0 } : null, offersAt: sale.get("createdAt") as Date });
   const payments = b.payments.map((p) => p.mode === "credit_note_kept" ? { mode: "credit_note", amount: p.amount, reference: cn?.number } : p);
   if (cn && (cn.amount || 0) > b.totals.grandTotal) throw bad("New total is less than the credit note applied on this invoice");
   await applyStock([
@@ -34,7 +34,7 @@ export const PUT = route<{ id: string }>(async ({ req, params, user }) => {
     saleType: d.saleType, customer: c?._id,
     customerSnapshot: c ? { name: c.name, phone: c.phone, email: c.email, gstin: c.gstin, businessName: c.businessName, address: c.address, stateCode: c.stateCode } : { name: "Walk-in Customer" },
     placeOfSupply: b.placeOfSupply, interState: b.interState, items: b.lines, salesperson: b.salesperson, salespersonName: b.salespersonName,
-    customerDiscountPct: c?.discountPct || 0, totals: b.totals, payments, changeReturned: b.change, notes: d.notes,
+    customerDiscountPct: c?.discountPct || 0, totals: b.totals, payments, changeReturned: b.change, notes: d.notes, offers: b.offers,
   });
   sale.history.push({ at: new Date(), user: user.id as never, userName: user.name, action: "edited", note: d.reason });
   await sale.save();

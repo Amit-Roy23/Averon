@@ -13,6 +13,6 @@ export const GET = route(async ({ req }) => {
 
 export const POST = route(async ({ req, user }) => {
   const d = normalizeCustomer(await body(req));
-  if (user.role === "operator") delete (d as Record<string, unknown>).discountPct; // only managers set special discounts
+  if (user.role !== "admin") delete (d as Record<string, unknown>).discountPct; // customer discount: admin only (others use an approved discount scheme)
   return { customer: await Customer.create(d) };
 }, { perm: ["customers.manage", "pos"] });

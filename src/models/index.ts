@@ -36,6 +36,8 @@ const LocationSchema = new Schema({
   invoicePrefix: String,
   invoiceTemplate: { type: Number, default: 1, min: 1, max: 8 },
   printer: { type: String, enum: ["laser", "thermal"], default: "laser" },
+  laserTemplate: { type: Number, min: 1, max: 6 },     // counter billing on A4/A5 laser
+  thermalTemplate: { type: Number, min: 7, max: 8 },   // counter billing on thermal roll
   afterBillAction: { type: String, enum: ["ask", "print", "whatsapp", "both"], default: "ask" },
   terms: { type: String, default: "Goods once sold will not be taken back for cash. Exchange / credit note within 7 days with invoice." },
   footerNote: { type: String, default: "Thank you for shopping with us!" },
@@ -107,6 +109,8 @@ const ProductSchema = new Schema({
   taxInclusive: { type: Boolean, default: true },
   reorderLevel: { type: Number, default: 0 },
   unit: { type: String, default: "PCS" },
+  // regular item, gift item (MRP ₹1 incl. GST, only given through gift offers) or shopping bag (₹0.01, billed only when scanned)
+  kind: { type: String, enum: ["regular", "gift", "bag"], default: "regular" },
   variants: [VariantSchema],
   active: { type: Boolean, default: true },
 }, opts);
@@ -180,8 +184,54 @@ const PromoSchema = new Schema({
   usedCount: { type: Number, default: 0 },
   locations: [{ type: ObjectId, ref: "Location" }],
   active: { type: Boolean, default: true },
+  // promo codes created before approvals existed stay usable
+  status: { type: String, enum: ["pending", "approved", "rejected", "paused"], default: "approved" },
+  createdBy: { type: ObjectId, ref: "User" }, createdByName: String,
+  approvedBy: { type: ObjectId, ref: "User" }, approvedByName: String, approvedAt: Date, decisionNote: String,
+  history: [{ _id: false, at: Date, userName: String, action: String, note: String }],
 }, opts);
 export const Promo = mk("Promo", PromoSchema);
+
+const scopeFields = {
+  scope: { type: String, enum: ["all", "products", "brands", "categories"], default: "all" },
+  products: [{ type: ObjectId, ref: "Product" }],
+  brands: [String],
+  categories: [{ type: ObjectId, ref: "Category" }],
+};
+/** Discount scheme: set by a manager, active only after the admin approves it. */
+const DiscountSchema = new Schema({
+  name: { type: String, required: true, trim: true },
+  description: String,
+  type: { type: String, enum: ["percent", "flat", "buy_get"], required: true },
+  value: { type: Number, default: 0 },
+  buyQty: Number, getQty: Number,
+  ...scopeFields,
+  customers: [{ type: ObjectId, ref: "Customer" }],
+  locations: [{ type: ObjectId, ref: "Location" }],
+  validFrom: { type: Date, required: true }, validTo: { type: Date, required: true },
+  status: { type: String, enum: ["pending", "approved", "rejected", "paused"], default: "pending" },
+  createdBy: { type: ObjectId, ref: "User" }, createdByName: String,
+  approvedBy: { type: ObjectId, ref: "User" }, approvedByName: String, approvedAt: Date, decisionNote: String,
+  history: [{ _id: false, at: Date, userName: String, action: String, note: String }],
+}, opts);
+DiscountSchema.index({ status: 1, validTo: 1 });
+export const Discount = mk("Discount", DiscountSchema);
+
+/** Gift offer: bill-value slabs (discounted items excluded) → gift item(s) from stock. */
+const GiftOfferSchema = new Schema({
+  name: { type: String, required: true, trim: true },
+  description: String,
+  ...scopeFields,
+  slabs: [{ _id: false, minValue: Number, qty: { type: Number, default: 1 }, rewards: [{ type: ObjectId }] }],
+  locations: [{ type: ObjectId, ref: "Location" }],
+  validFrom: { type: Date, required: true }, validTo: { type: Date, required: true },
+  status: { type: String, enum: ["pending", "approved", "rejected", "paused"], default: "pending" },
+  createdBy: { type: ObjectId, ref: "User" }, createdByName: String,
+  approvedBy: { type: ObjectId, ref: "User" }, approvedByName: String, approvedAt: Date, decisionNote: String,
+  history: [{ _id: false, at: Date, userName: String, action: String, note: String }],
+}, opts);
+GiftOfferSchema.index({ status: 1, validTo: 1 });
+export const GiftOffer = mk("GiftOffer", GiftOfferSchema);
 
 /* ---------------- Purchases ---------------- */
 const PurchaseItemSchema = new Schema({
@@ -192,8 +242,11 @@ const PurchaseItemSchema = new Schema({
   attrs: { type: Map, of: String },
   hsn: String,
   qty: Number,
-  costPrice: Number,
+  rate: Number,                         // rate as entered from the supplier bill
+  inclusive: { type: Boolean, default: false }, // rate includes GST (back calculation)
+  costPrice: Number,                    // unit cost excluding GST (exact)
   gstRate: { type: Number, default: 0 },
+  mrp: Number,
   taxable: Number,
   tax: Number,
   total: Number,
@@ -235,6 +288,9 @@ const SaleItemSchema = new Schema({
   returnedQty: { type: Number, default: 0 },
   salesperson: { type: ObjectId, ref: "Salesperson" },
   salespersonName: String,
+  kind: { type: String, default: "regular" },
+  discountFlat: Number, freeQty: Number, discountLabel: String, discountRule: ObjectId,
+  giftOffer: String,
 }, { _id: true });
 
 const SaleSchema = new Schema({
@@ -256,6 +312,7 @@ const SaleSchema = new Schema({
   },
   payments: [{ _id: false, mode: String, amount: Number, reference: String }],
   creditNoteApplied: { creditNote: { type: ObjectId, ref: "CreditNote" }, number: String, amount: Number },
+  offers: [{ _id: false, kind: String, ref: String, name: String, amount: Number, qty: Number, item: String, note: String }],
   changeReturned: { type: Number, default: 0 },
   status: { type: String, enum: ["completed", "cancelled"], default: "completed" },
   notes: String,
@@ -288,7 +345,14 @@ const CreditNoteSchema = new Schema({
   otpExpires: { type: Date, select: false },
   otpAttempts: { type: Number, default: 0, select: false },
   redeemNonce: { type: String, select: false },
-  redemptions: [{ _id: false, sale: { type: ObjectId, ref: "Sale" }, saleNumber: String, amount: Number, at: Date }],
+  redemptions: [{ _id: false, sale: { type: ObjectId, ref: "Sale" }, saleNumber: String, amount: Number, at: Date, via: String, approvedBy: String }],
+  // manager approval when the customer's OTP cannot be used
+  approval: {
+    status: { type: String, enum: ["pending", "approved", "rejected", "used"] },
+    location: { type: ObjectId, ref: "Location" },
+    requestedBy: { type: ObjectId, ref: "User" }, requestedByName: String, requestedAt: Date, reason: String,
+    decidedBy: { type: ObjectId, ref: "User" }, decidedByName: String, decidedAt: Date,
+  },
   createdBy: { type: ObjectId, ref: "User" },
 }, opts);
 export const CreditNote = mk("CreditNote", CreditNoteSchema);
@@ -305,6 +369,24 @@ const TransferSchema = new Schema({
   decidedBy: { type: ObjectId, ref: "User" }, decidedByName: String, decidedAt: Date, decisionNote: String,
 }, opts);
 export const Transfer = mk("Transfer", TransferSchema);
+
+/* ---------------- Expenses ---------------- */
+const ExpenseSchema = new Schema({
+  location: { type: ObjectId, ref: "Location", required: true },
+  date: { type: Date, required: true },
+  category: { type: String, required: true, trim: true },
+  description: { type: String, trim: true },
+  paidTo: { type: String, trim: true },
+  amount: { type: Number, required: true, min: 0.01 },
+  mode: { type: String, enum: ["cash", "upi", "card", "bank", "other"], default: "cash" },
+  reference: String,
+  status: { type: String, enum: ["pending", "cleared", "rejected"], default: "pending" },
+  createdBy: { type: ObjectId, ref: "User" }, createdByName: String,
+  clearedBy: { type: ObjectId, ref: "User" }, clearedByName: String, clearedAt: Date, clearNote: String,
+}, opts);
+ExpenseSchema.index({ location: 1, date: -1 });
+ExpenseSchema.index({ status: 1, date: -1 });
+export const Expense = mk("Expense", ExpenseSchema);
 
 /* ---------------- System ---------------- */
 const CounterSchema = new Schema({ _id: String, seq: { type: Number, default: 0 } });
@@ -324,6 +406,15 @@ const SettingsSchema = new Schema({
   creditNoteValidityDays: { type: Number, default: 180 },
   barcodePrefix: { type: String, default: "AV" },
   showDemoLogins: { type: Boolean, default: true },
+  /** Thermal sticker printer (roll labels): MRP stickers and transport / address stickers */
+  labelPrinter: {
+    width: { type: Number, default: 50 },       // one sticker, mm
+    height: { type: Number, default: 25 },
+    across: { type: Number, default: 1 },       // stickers side by side on the roll
+    gap: { type: Number, default: 2 },          // gap between stickers across, mm
+    transportWidth: { type: Number, default: 100 },
+    transportHeight: { type: Number, default: 75 },
+  },
   whatsapp: {
     enabled: { type: Boolean, default: false },
     phoneNumberId: String,

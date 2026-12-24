@@ -18,10 +18,12 @@ type Props = {
   onDone?: (action: string) => void;
   allowTemplateSwitch?: boolean;
   compactActions?: boolean;
+  /** Store's laser + thermal templates: shows a Laser / Thermal switch so either printer can be used */
+  printers?: { laser: number; thermal: number };
 };
 
 /** Scaled live preview + Print / WhatsApp / PDF actions */
-export function DocumentView({ doc, biz, template, whatsappUrl, phone, autoAction, onDone, allowTemplateSwitch, compactActions }: Props) {
+export function DocumentView({ doc, biz, template, whatsappUrl, phone, autoAction, onDone, allowTemplateSwitch, compactActions, printers }: Props) {
   const [tpl, setTpl] = useState(template);
   const t = templateById(tpl);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -51,7 +53,7 @@ export function DocumentView({ doc, biz, template, whatsappUrl, phone, autoActio
   }, [tpl, doc]);
 
   const el = () => docRef.current?.firstElementChild as HTMLElement;
-  const print = () => { printElement(el(), PAPER_CSS[t.paper]); onDone?.("print"); };
+  const print = () => { printElement(el(), PAPER_CSS[t.paper], { thermal: t.printer === "thermal" }); onDone?.("print"); };
 
   async function sendWhatsApp(to = waPhone) {
     if (!whatsappUrl) return;
@@ -99,6 +101,14 @@ export function DocumentView({ doc, biz, template, whatsappUrl, phone, autoActio
         {whatsappUrl && <Button variant="outline" onClick={() => sendWhatsApp()} loading={busy === "wa"} icon={<MessageCircle className="h-4 w-4 text-emerald-600" />} className={compactActions ? "flex-1 sm:flex-none" : ""}>WhatsApp</Button>}
         {whatsappUrl && !compactActions && <Button variant="outline" onClick={async () => { await sendWhatsApp(); print(); }} loading={busy === "both"} icon={<Send className="h-4 w-4" />}>Print + WhatsApp</Button>}
         <Button variant="ghost" onClick={download} loading={busy === "pdf"} icon={<Download className="h-4 w-4" />}>PDF</Button>
+        {printers && !allowTemplateSwitch && (
+          <div className="ml-auto inline-flex rounded-xl bg-cream-200 p-1 text-sm" role="group" aria-label="Printer">
+            {(["laser", "thermal"] as const).map((p) => (
+              <button key={p} type="button" onClick={() => setTpl(printers[p])} aria-pressed={t.printer === p}
+                className={`rounded-lg px-3 py-1.5 font-medium transition ${t.printer === p ? "bg-white text-brand-800 shadow-sm" : "text-ink-600"}`}>{p === "laser" ? "A4 / Laser" : "Thermal"}</button>
+            ))}
+          </div>
+        )}
         {allowTemplateSwitch && (
           <Select value={tpl} onChange={(e) => setTpl(Number(e.target.value))} className="ml-auto h-9 w-auto py-1.5 text-sm">
             {INVOICE_TEMPLATES.map((x) => <option key={x.id} value={x.id}>{x.id}. {x.name}</option>)}

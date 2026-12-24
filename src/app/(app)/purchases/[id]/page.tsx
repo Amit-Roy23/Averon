@@ -48,10 +48,11 @@ export default function PurchaseDetail({ params }: { params: Promise<{ id: strin
           <DataTable rows={p.items} rowKey={(r: any) => r.variant} columns={[
             { key: "n", header: "Item", cell: (r: any) => <div><div className="font-medium">{r.name}</div><div className="text-xs text-ink-500">{r.barcode} · HSN {r.hsn || "—"}</div></div> },
             { key: "q", header: "Qty", className: "text-right", cell: (r: any) => r.qty },
-            { key: "c", header: "Cost", className: "text-right", cell: (r: any) => inr(r.costPrice) },
+            { key: "c", header: "Rate", className: "text-right", cell: (r: any) => <div>{inr(r.rate ?? r.costPrice)}<div className="text-[11px] text-ink-500">{r.inclusive ? `incl. GST · cost ${inr(r.costPrice)}` : "excl. GST"}</div></div> },
+            { key: "tx", header: "Taxable", className: "text-right", cell: (r: any) => inr(r.taxable) },
             { key: "g", header: "GST", className: "text-right", cell: (r: any) => `${r.gstRate}%` },
             { key: "t", header: "Total", className: "text-right", cell: (r: any) => <b>{inr(r.total)}</b> },
-          ]} mobile={(r: any) => <div className="flex justify-between"><div><div className="font-medium">{r.name}</div><div className="text-xs text-ink-500">{r.qty} × {inr(r.costPrice)} + {r.gstRate}%</div></div><b>{inr(r.total)}</b></div>} />
+          ]} mobile={(r: any) => <div className="flex justify-between"><div><div className="font-medium">{r.name}</div><div className="text-xs text-ink-500">{r.qty} × {inr(r.rate ?? r.costPrice)} {r.inclusive ? `incl. ${r.gstRate}% GST` : `+ ${r.gstRate}% GST`}</div></div><b>{inr(r.total)}</b></div>} />
         </Card>
         <div className="space-y-4">
           <Card title="Amounts">

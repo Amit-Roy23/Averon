@@ -1,4 +1,5 @@
 "use client";
+import { storePrinters } from "@/components/invoice/templates";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { use } from "react";
 import { Ban } from "lucide-react";
@@ -28,7 +29,7 @@ export default function CreditNoteDetail({ params }: { params: Promise<{ id: str
           {user.role === "admin" && c.status === "active" && !c.redemptions?.length && <Button variant="danger" icon={<Ban className="h-4 w-4" />} onClick={cancel}>Cancel</Button>}
         </>} />
       <div className="grid gap-5 xl:grid-cols-[1fr_320px]">
-        <DocumentView doc={creditNoteToDoc(c)} biz={settings || {}} template={c.location?.invoiceTemplate || 1} whatsappUrl={`/api/credit-notes/${c._id}/whatsapp`} phone={c.customerSnapshot?.phone} allowTemplateSwitch />
+        <DocumentView doc={creditNoteToDoc(c)} biz={settings || {}} template={c.location?.invoiceTemplate || 1} printers={storePrinters(c.location)} whatsappUrl={`/api/credit-notes/${c._id}/whatsapp`} phone={c.customerSnapshot?.phone} allowTemplateSwitch />
         <Card title="Balance">
           <div className="font-display text-4xl font-bold text-brand-800">{inr(c.balance)}</div>
           <div className="text-sm text-ink-500">of {inr(c.amount)} · valid till {fmtDate(c.validTill)}</div>

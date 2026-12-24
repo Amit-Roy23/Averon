@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { route, body, escapeRegex, assertLocation } from "@/lib/api";
 import { Product, Stock, Category } from "@/models";
-import { prepareProduct } from "@/lib/validators";
+import { prepareProduct, learnSelectOptions } from "@/lib/validators";
 import { nextBarcode } from "@/lib/counters";
 import { getSettings } from "@/lib/settings";
 import { applyStock } from "@/lib/stock";
@@ -22,6 +22,8 @@ export const GET = route(async ({ req, user }) => {
     f.$and = [{ $or: [{ category: cat }, { subcategory: cat }, { subcategory: { $in: children.map((c) => c._id) } }] }];
   }
   if (sp.get("active") !== "all") f.active = true;
+  if (sp.get("kind")) f.kind = sp.get("kind") === "regular" ? { $in: ["regular", null] } : sp.get("kind");
+  if (sp.get("brands") === "1") return { brands: (await Product.distinct("brand", { brand: { $nin: [null, ""] } })).sort() };
   const page = Math.max(1, Number(sp.get("page")) || 1), limit = Math.min(200, Number(sp.get("limit")) || 50);
   const [items, total] = await Promise.all([
     Product.find(f).populate("category", "name").populate("subcategory", "name").sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
@@ -67,7 +69,8 @@ export const GET = route(async ({ req, user }) => {
 export const POST = route(async ({ req, user }) => {
   const d = await body<Record<string, any>>(req); // eslint-disable-line @typescript-eslint/no-explicit-any
   const s = await getSettings();
-  const data = await prepareProduct(d, () => nextBarcode(s.barcodePrefix || "AV"));
+  const data = await prepareProduct(d, () => nextBarcode(s.barcodePrefix || "AV"), { discountLocked: user.role !== "admin", previous: null });
+  await learnSelectOptions(data).catch(() => {});
   const p = await Product.create(data);
   // optional opening stock: { location, qty: { [index]: number } }
   if (d.openingStock?.location) {

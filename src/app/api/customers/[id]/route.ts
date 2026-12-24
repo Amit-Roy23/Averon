@@ -13,7 +13,7 @@ export const GET = route<{ id: string }>(async ({ params }) => {
 export const PUT = route<{ id: string }>(async ({ req, params, user }) => {
   const d = normalizeCustomer(await body(req)) as Record<string, unknown>;
   delete d._id;
-  if (user.role === "operator") delete d.discountPct;
+  if (user.role !== "admin") delete d.discountPct; // admin only
   const c = await Customer.findByIdAndUpdate(params.id, d, { new: true });
   if (!c) throw notFound();
   return { customer: c };

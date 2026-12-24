@@ -10,19 +10,23 @@ export type Permission =
   | "pos" | "sales.view" | "sales.edit" | "returns" | "products.manage" | "products.view" | "categories.manage"
   | "purchases.view" | "purchases.manage" | "suppliers.manage" | "customers.manage" | "inventory.view" | "inventory.adjust"
   | "transfers.request" | "transfers.approve" | "promos.manage" | "reports.view" | "reports.gst" | "locations.manage"
-  | "users.manage" | "settings.manage" | "salespeople.manage" | "dayclose";
+  | "users.manage" | "settings.manage" | "salespeople.manage" | "dayclose" | "expenses" | "expenses.clear" | "cn.approve" | "offers.approve";
 
 export const PERMISSIONS: Record<Role, Permission[]> = {
   admin: ["pos", "sales.view", "sales.edit", "returns", "products.manage", "products.view", "categories.manage", "purchases.view", "purchases.manage",
     "suppliers.manage", "customers.manage", "inventory.view", "inventory.adjust", "transfers.request", "transfers.approve", "promos.manage",
-    "reports.view", "reports.gst", "locations.manage", "users.manage", "settings.manage", "salespeople.manage", "dayclose"],
+    "reports.view", "reports.gst", "locations.manage", "users.manage", "settings.manage", "salespeople.manage", "dayclose", "expenses", "expenses.clear", "cn.approve", "offers.approve"],
   manager: ["pos", "sales.view", "returns", "products.manage", "products.view", "categories.manage", "purchases.view", "purchases.manage",
     "suppliers.manage", "customers.manage", "inventory.view", "inventory.adjust", "transfers.request", "transfers.approve", "promos.manage",
-    "reports.view", "salespeople.manage", "dayclose"],
+    "reports.view", "salespeople.manage", "dayclose", "expenses", "expenses.clear", "cn.approve"],
   accountant: ["sales.view", "products.view", "purchases.view", "purchases.manage", "suppliers.manage", "customers.manage", "inventory.view",
-    "reports.view", "reports.gst"],
-  operator: ["pos", "sales.view", "returns", "products.view", "customers.manage", "inventory.view", "transfers.request", "dayclose"],
+    "reports.view", "reports.gst", "expenses", "expenses.clear"],
+  // operators: billing, returns, and new entries (products, purchases, suppliers, expenses) for their own store
+  operator: ["pos", "sales.view", "returns", "products.view", "products.manage", "purchases.view", "purchases.manage", "suppliers.manage",
+    "customers.manage", "inventory.view", "transfers.request", "dayclose", "expenses"],
 };
 export const can = (role: Role | undefined, p: Permission) => !!role && PERMISSIONS[role]?.includes(p);
 
 export const ATTR_TYPES = ["text", "number", "select", "color"] as const;
+
+export const EXPENSE_CATEGORIES = ["Tea / Snacks", "Transport / Courier", "Packing material", "Electricity", "Rent", "Staff salary / advance", "Repairs & maintenance", "Stationery", "Cleaning", "Other"];

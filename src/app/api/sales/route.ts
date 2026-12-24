@@ -54,7 +54,7 @@ export const POST = route(async ({ req, user }) => {
     promo: b.totals.promoApplied && b.promoDoc ? { code: b.promoDoc.code, type: b.promoDoc.type, value: b.promoDoc.value } : undefined,
     totals: b.totals, payments: b.payments, changeReturned: b.change,
     creditNoteApplied: b.cnApply ? { creditNote: b.cnApply.id, number: b.cnApply.number, amount: b.cnApply.amount } : undefined,
-    notes: d.notes, createdBy: user.id, createdByName: user.name,
+    offers: b.offers, notes: d.notes, createdBy: user.id, createdByName: user.name,
     history: [{ at: new Date(), user: user.id, userName: user.name, action: "created" }],
   });
   return { sale: { _id: sale._id, number: sale.number, grandTotal: b.totals.grandTotal, change: b.change } };

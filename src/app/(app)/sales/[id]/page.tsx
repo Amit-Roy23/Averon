@@ -1,4 +1,5 @@
 "use client";
+import { storePrinters } from "@/components/invoice/templates";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { use, useState } from "react";
 import Link from "next/link";
@@ -45,7 +46,7 @@ export default function SaleDetail({ params }: { params: Promise<{ id: string }>
         </>} />
       <div className="grid gap-5 xl:grid-cols-[1fr_340px]">
         <div className="min-w-0">
-          <DocumentView doc={saleToDoc(s)} biz={settings || {}} template={s.location?.invoiceTemplate || 1} whatsappUrl={s.status === "completed" ? `/api/sales/${s._id}/whatsapp` : undefined} phone={s.customerSnapshot?.phone} allowTemplateSwitch />
+          <DocumentView doc={saleToDoc(s)} biz={settings || {}} template={s.location?.invoiceTemplate || 1} printers={storePrinters(s.location)} whatsappUrl={s.status === "completed" ? `/api/sales/${s._id}/whatsapp` : undefined} phone={s.customerSnapshot?.phone} allowTemplateSwitch />
         </div>
         <div className="space-y-4">
           <Card title="Summary">

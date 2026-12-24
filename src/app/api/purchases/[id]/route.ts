@@ -37,7 +37,7 @@ export const PUT = route<{ id: string }>(async ({ req, params, user }) => {
       ...items.map((i) => ({ location: p.location, product: i.product, variant: i.variant, change: i.qty, kind: "purchase_edit", name: i.name })),
     ].map((m) => ({ ...m, refType: "Purchase", ref: p._id, refNo: p.number, user: user.id }));
     await applyStock(moves);
-    await updatePricing(items);
+    await updatePricing(items, { allowDiscount: user.role === "admin" });
     p.items = items.map(({ _pricing, ...i }) => i) as never; // eslint-disable-line @typescript-eslint/no-unused-vars
     p.taxable = round2(items.reduce((s, i) => s + i.taxable, 0));
     p.tax = round2(items.reduce((s, i) => s + i.tax, 0));

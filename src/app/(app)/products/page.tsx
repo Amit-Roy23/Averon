@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Package } from "lucide-react";
+import { Plus, Package, Pencil } from "lucide-react";
 import { Badge, Button, Card, DataTable, Empty, Loading, PageHeader, Pager, SearchInput, Select, useDebounced } from "@/components/ui";
 import { useSession } from "@/components/session";
 import { useApi, qs } from "@/lib/client";
@@ -45,11 +45,15 @@ export default function ProductsPage() {
                 { key: "p", header: "Price", className: "text-right", cell: (r: any) => { const ps = r.variants.map((v: any) => v.retailPrice); const mn = Math.min(...ps), mx = Math.max(...ps); return mn === mx ? inr(mn) : `${inr(mn)} – ${inr(mx)}`; } },
                 { key: "s", header: "Stock", className: "text-right", cell: (r: any) => <Badge tone={r.stock <= (r.reorderLevel || 0) ? (r.stock <= 0 ? "red" : "amber") : "green"}>{r.stock}</Badge> },
                 { key: "a", header: "", cell: (r: any) => <div className="flex gap-1">{r.branded && <Badge tone="blue">Branded</Badge>}{!r.active && <Badge tone="red">Inactive</Badge>}</div> },
+                ...(can("products.manage") ? [{ key: "e", header: "", cell: (r: any) => <Link href={`/products/${r._id}`} onClick={(e) => e.stopPropagation()}><Button size="sm" variant="outline" icon={<Pencil className="h-3.5 w-3.5" />}>Edit</Button></Link> }] : []),
               ]}
               mobile={(r: any) => (
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0"><div className="truncate font-medium">{r.name}</div><div className="truncate text-xs text-ink-500">{r.category?.name} · {r.variants.length} variant(s)</div></div>
-                  <div className="text-right"><div className="font-semibold">{inr(r.variants[0]?.retailPrice)}</div><div className="text-xs text-ink-500">Stock {r.stock}</div></div>
+                  <div className="flex items-center gap-2">
+                    <div className="text-right"><div className="font-semibold">{inr(r.variants[0]?.retailPrice)}</div><div className="text-xs text-ink-500">Stock {r.stock}</div></div>
+                    {can("products.manage") && <span className="rounded-lg border border-cream-300 p-2 text-brand-700" aria-label="Edit"><Pencil className="h-4 w-4" /></span>}
+                  </div>
                 </div>
               )} />
             <Pager page={page} total={data.total} limit={data.limit} onPage={setPage} />

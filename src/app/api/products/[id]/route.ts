@@ -1,6 +1,6 @@
 import { route, body, bad, notFound } from "@/lib/api";
 import { Product, Stock, StockLedger } from "@/models";
-import { prepareProduct } from "@/lib/validators";
+import { prepareProduct, learnSelectOptions } from "@/lib/validators";
 import { nextBarcode } from "@/lib/counters";
 import { getSettings } from "@/lib/settings";
 import { serializeProduct, taxInfoFor } from "@/lib/catalog";
@@ -19,6 +19,7 @@ export const PUT = route<{ id: string }>(async ({ req, params }) => {
   if (!cur) throw notFound();
   const s = await getSettings();
   const data = await prepareProduct(d, () => nextBarcode(s.barcodePrefix || "AV"));
+  await learnSelectOptions(data).catch(() => {});
   // removed variants must not have stock or history
   const keep = new Set(data.variants.filter((v) => "_id" in v).map((v) => String((v as { _id: unknown })._id)));
   for (const v of cur.variants) {

@@ -288,7 +288,14 @@ const CreditNoteSchema = new Schema({
   otpExpires: { type: Date, select: false },
   otpAttempts: { type: Number, default: 0, select: false },
   redeemNonce: { type: String, select: false },
-  redemptions: [{ _id: false, sale: { type: ObjectId, ref: "Sale" }, saleNumber: String, amount: Number, at: Date }],
+  redemptions: [{ _id: false, sale: { type: ObjectId, ref: "Sale" }, saleNumber: String, amount: Number, at: Date, via: String, approvedBy: String }],
+  // manager approval when the customer's OTP cannot be used
+  approval: {
+    status: { type: String, enum: ["pending", "approved", "rejected", "used"] },
+    location: { type: ObjectId, ref: "Location" },
+    requestedBy: { type: ObjectId, ref: "User" }, requestedByName: String, requestedAt: Date, reason: String,
+    decidedBy: { type: ObjectId, ref: "User" }, decidedByName: String, decidedAt: Date,
+  },
   createdBy: { type: ObjectId, ref: "User" },
 }, opts);
 export const CreditNote = mk("CreditNote", CreditNoteSchema);
@@ -305,6 +312,24 @@ const TransferSchema = new Schema({
   decidedBy: { type: ObjectId, ref: "User" }, decidedByName: String, decidedAt: Date, decisionNote: String,
 }, opts);
 export const Transfer = mk("Transfer", TransferSchema);
+
+/* ---------------- Expenses ---------------- */
+const ExpenseSchema = new Schema({
+  location: { type: ObjectId, ref: "Location", required: true },
+  date: { type: Date, required: true },
+  category: { type: String, required: true, trim: true },
+  description: { type: String, trim: true },
+  paidTo: { type: String, trim: true },
+  amount: { type: Number, required: true, min: 0.01 },
+  mode: { type: String, enum: ["cash", "upi", "card", "bank", "other"], default: "cash" },
+  reference: String,
+  status: { type: String, enum: ["pending", "cleared", "rejected"], default: "pending" },
+  createdBy: { type: ObjectId, ref: "User" }, createdByName: String,
+  clearedBy: { type: ObjectId, ref: "User" }, clearedByName: String, clearedAt: Date, clearNote: String,
+}, opts);
+ExpenseSchema.index({ location: 1, date: -1 });
+ExpenseSchema.index({ status: 1, date: -1 });
+export const Expense = mk("Expense", ExpenseSchema);
 
 /* ---------------- System ---------------- */
 const CounterSchema = new Schema({ _id: String, seq: { type: Number, default: 0 } });

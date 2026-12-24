@@ -214,7 +214,7 @@ function TrackTab({ code, onTrack, onLabel }: { code: string; onTrack: (c: strin
                 </div>
               )}
               <div className="mt-4 flex flex-wrap gap-2">
-                <Link href={`/products/${p._id}`}><Button variant="outline" size="sm">Open product</Button></Link>
+                <Link href={`/products/${p._id}`}><Button variant="outline" size="sm">Edit product</Button></Link>
                 {can("products.manage") && <Button variant="outline" size="sm" icon={<Printer className="h-4 w-4" />} onClick={() => onLabel({ barcode: v.barcode, name: p.name, attrs: attrs(v.attrs), mrp: v.mrp, price: v.retailPrice, qty: Math.max(1, data.totalStock) })}>Print labels</Button>}
               </div>
             </Card>

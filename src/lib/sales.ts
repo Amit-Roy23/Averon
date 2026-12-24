@@ -100,14 +100,14 @@ export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?
 
   // ---- payments
   const grand = bill.totals.grandTotal;
-  let cnApply: { id: string; nonce: string; amount: number; number: string } | null = null;
+  let cnApply: { id: string; nonce: string; amount: number; number: string; via?: string; by?: string } | null = null;
   if (d.creditNote?.token) {
-    const t = await verifyToken<{ cn: string; nonce: string }>(d.creditNote.token);
+    const t = await verifyToken<{ cn: string; nonce: string; via?: string; by?: string }>(d.creditNote.token);
     if (!t) throw bad("Credit note verification expired. Please verify the OTP again.");
     const cn = await CreditNote.findById(t.cn).lean();
     if (!cn || cn.status !== "active") throw bad("Credit note is not active");
     const amount = round2(Math.min(Number(d.creditNote.amount) || 0, cn.balance, grand));
-    if (amount > 0) cnApply = { id: t.cn, nonce: t.nonce, amount, number: cn.number };
+    if (amount > 0) cnApply = { id: t.cn, nonce: t.nonce, amount, number: cn.number, via: t.via, by: t.by };
   }
   const payments = (d.payments || []).filter((p) => Number(p.amount) > 0 && p.mode !== "credit_note").map((p) => ({ mode: p.mode, amount: round2(Number(p.amount)), reference: p.reference }));
   if (cnApply) payments.unshift({ mode: "credit_note", amount: cnApply.amount, reference: cnApply.number });
@@ -129,11 +129,11 @@ export async function buildSale(d: SaleInput, user: AuthUser, opts: { keepPromo?
 }
 
 /** Atomically consume credit note balance; prevents duplicate use. */
-export async function redeemCreditNote(cn: { id: string; nonce: string; amount: number }, sale: { _id: Types.ObjectId; number: string }) {
+export async function redeemCreditNote(cn: { id: string; nonce: string; amount: number; via?: string; by?: string }, sale: { _id: Types.ObjectId; number: string }) {
   const now = new Date();
   const res = await CreditNote.findOneAndUpdate(
     { _id: cn.id, status: "active", redeemNonce: cn.nonce, balance: { $gte: cn.amount - 0.001 }, $or: [{ validTill: null }, { validTill: { $gte: now } }] },
-    { $inc: { balance: -cn.amount }, $unset: { redeemNonce: 1 }, $push: { redemptions: { sale: sale._id, saleNumber: sale.number, amount: cn.amount, at: now } } },
+    { $inc: { balance: -cn.amount }, $unset: { redeemNonce: 1 }, $push: { redemptions: { sale: sale._id, saleNumber: sale.number, amount: cn.amount, at: now, via: cn.via || "otp", approvedBy: cn.by || undefined } } },
     { new: true },
   );
   if (!res) throw bad("Credit note could not be applied (already used, expired or OTP not verified). Verify again.");

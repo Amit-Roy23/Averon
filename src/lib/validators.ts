@@ -86,6 +86,24 @@ export async function prepareProduct(d: Record<string, any>, nextBarcode: () => 
   };
 }
 
+/** Values typed with "Add new…" in a select attribute are added to the category's option list for next time. */
+export async function learnSelectOptions(p: { category?: unknown; subcategory?: unknown; attrs?: Record<string, string>; variants: { attrs?: Record<string, string> }[] }) {
+  const { Category } = await import("@/models");
+  const cats = await Category.find({ _id: { $in: [p.category, p.subcategory].filter(Boolean) } });
+  for (const c of cats) {
+    let changed = false;
+    for (const def of c.attributes || []) {
+      if (def.type !== "select" || !def.key) continue;
+      const values = def.variant ? p.variants.map((v) => v.attrs?.[def.key!]) : [p.attrs?.[def.key]];
+      for (const raw of values) {
+        const v = String(raw || "").trim();
+        if (v && v.length <= 40 && !(def.options || []).some((o) => o.toLowerCase() === v.toLowerCase())) { def.options.push(v); changed = true; }
+      }
+    }
+    if (changed) { c.markModified("attributes"); await c.save(); }
+  }
+}
+
 export type PurchaseLineIn = { variant: string; qty: number; costPrice: number; gstRate?: number; mrp?: number; retailPrice?: number; wholesalePrice?: number; discountPct?: number };
 
 export async function buildPurchaseItems(lines: PurchaseLineIn[]) {

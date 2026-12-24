@@ -90,16 +90,8 @@ export function AddressLabelModal({ open, onClose, sale, settings }: { open: boo
   function print() {
     if (!to.name.trim() || !to.address.trim()) { toast("Enter the receiver's name and address", "error"); return; }
     if (!sheetRef.current) return;
-    // print a copy attached to <body> and hide everything else, so no blank extra labels come out
-    document.querySelectorAll(".addr-print-root").forEach((e) => e.remove());
-    const root = document.createElement("div");
-    root.className = "addr-print-root";
-    root.appendChild(sheetRef.current.cloneNode(true));
-    document.body.appendChild(root);
-    document.documentElement.classList.add("printing-labels");
-    const done = () => { root.remove(); document.documentElement.classList.remove("printing-labels"); };
-    window.addEventListener("afterprint", done, { once: true });
-    printElement(root, `@page { size: ${size.page}; margin: 0 }`);
+    // printElement prints a copy attached to <body> with everything else removed, so no blank extra labels come out
+    printElement(sheetRef.current, `@page { size: ${size.page}; margin: 0 }`);
   }
   async function saveAddress() {
     setSaving(true);
@@ -221,10 +213,7 @@ const LABEL_CSS = `
 .addr-from-tag { font-size: 0.62em; font-weight: 800; letter-spacing: 0.14em; color: #7a1430; }
 .addr-from-name { font-size: 0.85em; font-weight: 700; }
 .addr-from-text { font-size: 0.72em; color: #44403c; }
-.addr-print-root { position: fixed; left: -10000px; top: 0; }
 @media print {
-  html.printing-labels body > *:not(.addr-print-root) { display: none !important; }
-  html.printing-labels .addr-print-root { position: static !important; }
   .addr-label { outline: none; }
 }
 `;

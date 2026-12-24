@@ -52,11 +52,13 @@ npm run dev                  # http://localhost:3000
 **Roles & access**: Admin → Manager / Accountant → Operators (salesman / sales girl).
 - Admin has full control: stores, users, GST, invoice templates, printers and settings.
 - Manager approves godown transfers and credit-note overrides, and manages stock and purchases.
-- Operators bill, take returns and request transfers **only for the stores assigned to them**. They cannot see other stores' performance, and they cannot alter an invoice after it is generated (view / print / WhatsApp only).
+- Operators bill, take returns, request transfers and make **new entries** (products, product edits, suppliers, purchases, expenses), **only for the stores assigned to them**. They cannot see other stores' performance, cannot delete purchases, and cannot alter an invoice after it is generated (view / print / WhatsApp only).
 
 **Catalogue**
 - Category-wise product entry: pick the category first (Sarees, Inner Garments…). The form then shows that category's own fields, defaults to branded or unbranded per category, suggests a name, and has quick-add buttons for sizes (each size becomes its own item with its own barcode).
 - Dynamic categories and sub-categories. Admin defines each category's attributes (e.g. Saree: fabric, work/design, article; Inner garments: gender, type, brand, size, cup size, color, color code), with required / option lists / "creates a variant".
+- **Size and Colour** can be added to any product with the *+ Size* / *+ Colour* buttons, even when its category has no such field. Every drop-down (Garment Type, Fabric, Size…) has **+ Add new…**. A new value is saved into the category's list for next time. The quick-size row also has a *+ other* box.
+- **Edit** any product from the *Edit* button on the product list, product page or barcode tracking. Edits include changing the category, sub-category or garment type; values already entered are kept.
 - Pricing per variant: MRP, retail, wholesale, discount %, cost, plus a **product-level reorder level**.
 - Barcodes: auto-generated (`AV00100001…`) for unbranded items during purchase entry, or the supplier's barcode for branded items. Label printing for several sticker sizes.
 
@@ -72,16 +74,29 @@ npm run dev                  # http://localhost:3000
 **Billing (POS)**
 - **Customer mobile number is required on every bill.**
 - Product search lists every variant separately (size, colour, barcode, price, discount %, GST %, stock here and at other outlets). Each bill line shows its discount and GST %; totals show the CGST/SGST rate.
+- USB scanner / **phone camera** scan / search. The camera uses the phone's built-in barcode detector (Android Chrome, iPhone Safari 17+) or a fallback decoder. Features: rear camera in HD, continuous focus, torch, camera switch, continuous scanning while billing, and *type barcode* as a backup. **The camera only works on an https:// address** (your Vercel URL), not on an http:// or LAN IP address.
 - USB scanner / camera scan / search, B2C & B2B (wholesale price, GSTIN, IGST for inter-state), salesperson per bill or per item.
 - Discounts: item discount, **customer-specific discount**, **promo code**. Admin chooses "either one" or "both".
 - GST: admin-controlled tax classes and slabs, price-inclusive (backward) or exclusive (forward) calculation, CGST+SGST / IGST, round-off. Each store has its own GSTIN and invoice series (`AVR1/26-27/00001`).
 - Split payments (cash/UPI/card/credit note), change calculation, keyboard shortcuts (F2 scan, F4 customer, F9 checkout).
 - **8 invoice templates** (A4, A5, thermal 80 mm & 58 mm); the admin picks one per store along with the printer type (laser / thermal).
+- **Thermal printing**: the receipt prints alone on a page exactly as long as the bill, inside the printable width (72 mm on 80 mm rolls, 48 mm on 58 mm rolls), in pure black. In the browser's print dialog, choose the thermal printer, paper 80 mm (or 58 mm), margins *None*, scale 100 %. On Android, install the printer's print service (or RawBT) so Chrome can see a Bluetooth or USB thermal printer.
 - **Address label print**: available from the invoice page and the bill-saved screen. It prints the customer's delivery address with an optional sender address, invoice no., bill amount (COD) and a note. Sizes: courier 4×6 in, 100×75 / 75×50 mm stickers, 80 mm thermal roll, A4 sheets with 4 or 8 labels, and A5. The address can be edited before printing and saved back to the customer.
 - **WhatsApp**: sends the invoice PDF (the same design as the printout) without printing.
 
 **Returns: no cash refund**
-- A return issues a **credit note** and puts the stock back. The credit note can be used on a later bill with **OTP verification** sent to the customer's WhatsApp, or a Manager/Admin override. Redemption is single-use and atomic, so the same credit note cannot be used twice. Partial balance is carried forward, with validity days set by Admin.
+- A return issues a **credit note** and puts the stock back. To adjust it on a later bill, the **credit note number is mandatory** and one of these is required:
+  1. the **OTP** sent to the customer's registered WhatsApp; or
+  2. **Manager here**: a Manager/Admin types their own login on the counter screen; or
+  3. **Ask manager**: the counter sends a request, a Manager/Admin taps *Approve* from the bell in their app (phone or PC), and the counter screen unlocks by itself; or
+  4. a Manager/Admin who is signed in at the counter approves directly.
+
+  Without one of these the adjustment is refused. Each redemption records whether it was approved by OTP or by a manager (and which one). Redemption is single-use and atomic, so the same credit note cannot be used twice. Partial balance is carried forward, with validity days set by Admin.
+
+**Expenses**
+- Operators record counter expenses (tea, courier, packing, electricity…) with amount, mode, paid-to and bill no. They can edit or delete their own entries while pending.
+- Manager / Admin / Accountant **clear** expenses one by one, as a selection, or all at once with *Clear all*, or reject them with a reason. Cleared expenses are locked.
+- Cash expenses are deducted from **cash in hand** on Day Close, the dashboard and the e-mailed summary, with a breakdown by expense type.
 
 **Reports**
 - Dashboard, sales summary by store / operator / salesperson / payment mode, **GST report** (B2B, B2CL, B2CS, credit notes, HSN summary, document summary) with CSV export.

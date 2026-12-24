@@ -51,7 +51,7 @@ export function DocumentView({ doc, biz, template, whatsappUrl, phone, autoActio
   }, [tpl, doc]);
 
   const el = () => docRef.current?.firstElementChild as HTMLElement;
-  const print = () => { printElement(el(), PAPER_CSS[t.paper]); onDone?.("print"); };
+  const print = () => { printElement(el(), PAPER_CSS[t.paper], { thermal: t.printer === "thermal" }); onDone?.("print"); };
 
   async function sendWhatsApp(to = waPhone) {
     if (!whatsappUrl) return;

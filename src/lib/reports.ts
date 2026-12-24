@@ -1,5 +1,5 @@
 import { Types } from "mongoose";
-import { Sale, CreditNote, Purchase, Location, Stock, Product } from "@/models";
+import { Sale, CreditNote, Purchase, Location, Stock, Product, Expense } from "@/models";
 import { inr, round2, fmtDate } from "./format";
 import { PAYMENT_LABEL } from "./constants";
 
@@ -68,15 +68,27 @@ export async function buildSummary(f: SummaryFilter) {
     purchases = { count: p?.count || 0, amount: round2(p?.amount || 0) };
   }
 
+  // shop expenses (pending + cleared; rejected ones are ignored)
+  const em: Record<string, unknown> = { date: { $gte: f.start, $lte: f.end }, status: { $ne: "rejected" } };
+  if (f.locations) em.location = { $in: f.locations.map(oid) };
+  if (f.operator) em.createdBy = oid(f.operator);
+  const expAgg = await Expense.aggregate([{ $match: em }, { $group: { _id: { c: "$category", m: "$mode", s: "$status" }, amount: { $sum: "$amount" }, count: { $sum: 1 } } }]);
+  const expSum = (fn: (g: { _id: { c: string; m: string; s: string } }) => boolean) => round2(expAgg.filter(fn).reduce((a, g) => a + g.amount, 0));
+  const expenses = {
+    count: expAgg.reduce((a, g) => a + g.count, 0), amount: expSum(() => true), cash: expSum((g) => g._id.m === "cash"),
+    pending: expSum((g) => g._id.s === "pending"),
+    byCategory: Object.entries(expAgg.reduce((m: Record<string, number>, g) => ({ ...m, [g._id.c]: (m[g._id.c] || 0) + g.amount }), {} as Record<string, number>)).map(([category, amount]) => ({ category, amount: round2(amount as number) })).sort((a, b) => b.amount - a.amount),
+  };
   const cnRedeemed = byPayment.find((p) => p._id === "credit_note")?.amount || 0;
-  const cashIn = round2((byPayment.find((p) => p._id === "cash")?.amount || 0) - (change[0]?.c || 0));
+  const cashSales = round2((byPayment.find((p) => p._id === "cash")?.amount || 0) - (change[0]?.c || 0));
+  const cashIn = round2(cashSales - expenses.cash);
   return {
     invoices: totals?.invoices || 0, sales: round2(totals?.sales || 0), taxable: round2(totals?.taxable || 0),
     tax: round2(totals?.tax || 0), cgst: round2(totals?.cgst || 0), sgst: round2(totals?.sgst || 0), igst: round2(totals?.igst || 0),
     qty: totals?.qty || 0, discount: round2(totals?.discount || 0), b2b: round2(totals?.b2b || 0),
     avgBill: totals?.invoices ? round2(totals.sales / totals.invoices) : 0,
     byPayment: byPayment.map((p) => ({ mode: p._id as string, amount: round2(p.amount) })),
-    cashInHand: cashIn, creditNoteRedeemed: round2(cnRedeemed),
+    cashSales, cashInHand: cashIn, expenses, creditNoteRedeemed: round2(cnRedeemed),
     byLocation: byLocation.map((l) => ({ id: String(l._id), name: l.name, invoices: l.invoices, sales: round2(l.sales) })),
     byOperator: byOperator.map((o) => ({ id: String(o._id), name: o.name || "—", invoices: o.invoices, qty: o.qty, sales: round2(o.sales) })),
     bySalesperson: bySalesperson.map((s) => ({ id: s._id ? String(s._id) : "", name: s.name, invoices: s.invoices, qty: s.qty, sales: round2(s.sales) })),
@@ -121,7 +133,8 @@ export function summaryEmailHtml(title: string, subtitle: string, s: Summary, lo
       <table style="width:100%;border-spacing:8px"><tr>${kpi("Net Sales", inr(s.sales))}${kpi("Invoices", String(s.invoices))}${kpi("Avg Bill", inr(s.avgBill))}</tr>
       <tr>${kpi("GST Collected", inr(s.tax))}${kpi("Discounts", inr(s.discount))}${kpi("Returns (CN)", `${s.returns.count} · ${inr(s.returns.amount)}`)}</tr></table>
       <h3 style="color:#5c0f1d;margin:18px 0 4px">Collections</h3>
-      ${table(["Mode", "Amount"], [...s.byPayment.map((p) => [PAYMENT_LABEL[p.mode] || p.mode, inr(p.amount)]), ["<b>Cash in hand (after change)</b>", `<b>${inr(s.cashInHand)}</b>`]])}
+      ${table(["Mode", "Amount"], [...s.byPayment.map((p) => [PAYMENT_LABEL[p.mode] || p.mode, inr(p.amount)]), ...(s.expenses.cash ? [["Less: cash expenses", `– ${inr(s.expenses.cash)}`]] : []), ["<b>Cash in hand</b>", `<b>${inr(s.cashInHand)}</b>`]])}
+      ${s.expenses.count ? `<h3 style="color:#5c0f1d;margin:18px 0 4px">Expenses</h3>${table(["Type", "Amount"], [...s.expenses.byCategory.map((e) => [e.category, inr(e.amount)]), ["<b>Total</b>", `<b>${inr(s.expenses.amount)}</b>`]])}${s.expenses.pending ? `<p style="font-size:12px;color:#a15c00">Not yet cleared: ${inr(s.expenses.pending)}</p>` : ""}` : ""}
       ${s.byLocation.length > 1 ? `<h3 style="color:#5c0f1d;margin:18px 0 4px">Store-wise</h3>${table(["Store", "Invoices", "Sales"], s.byLocation.map((l) => [l.name, l.invoices, inr(l.sales)]))}` : ""}
       <h3 style="color:#5c0f1d;margin:18px 0 4px">Billing Operators</h3>
       ${table(["Operator", "Invoices", "Qty", "Sales"], s.byOperator.map((o) => [o.name, o.invoices, o.qty, inr(o.sales)]))}

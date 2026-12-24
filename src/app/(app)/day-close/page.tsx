@@ -31,13 +31,19 @@ export default function DayClosePage() {
       <div className="space-y-5">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat label="My sales today" value={inr(s.sales)} hint={`${s.invoices} invoices`} />
-          <Stat label="Cash in hand" value={inr(s.cashInHand)} tone="gold" hint="Cash received minus change" />
+          <Stat label="Cash in hand" value={inr(s.cashInHand)} tone="gold" hint={s.expenses?.cash ? `Cash sales ${inr(s.cashSales)} − expenses ${inr(s.expenses.cash)}` : "Cash received minus change"} />
           <Stat label="Items sold" value={s.qty} tone="blue" />
           <Stat label="Returns" value={inr(s.returns.amount)} hint={`${s.returns.count} credit notes`} tone="green" />
         </div>
         <div className="grid gap-5 lg:grid-cols-2">
           <Card title="Collections by mode">
             {s.byPayment.length ? s.byPayment.map((p: any) => <div key={p.mode} className="flex justify-between py-1.5 text-sm"><span>{PAYMENT_LABEL[p.mode] || p.mode}</span><b>{inr(p.amount)}</b></div>) : <p className="text-sm text-ink-500">No collections yet.</p>}
+            {s.expenses?.count > 0 && <>
+              <div className="mt-2 border-t border-cream-200 pt-2 text-xs font-semibold uppercase tracking-wider text-ink-500">Expenses today</div>
+              {s.expenses.byCategory.map((e: any) => <div key={e.category} className="flex justify-between py-1 text-sm"><span>{e.category}</span><span className="text-red-700">– {inr(e.amount)}</span></div>)}
+              {s.expenses.pending > 0 && <p className="mt-1 text-xs text-amber-700">{inr(s.expenses.pending)} not yet cleared by the manager</p>}
+            </>}
+            <div className="mt-2 flex justify-between border-t border-cream-200 pt-2 text-sm font-semibold"><span>Cash in hand</span><span>{inr(s.cashInHand)}</span></div>
           </Card>
           <Card title="Salesmen / Sales girls" padded={false}>
             <DataTable rows={s.bySalesperson} rowKey={(r: any) => r.id + r.name} columns={[

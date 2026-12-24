@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Copy, Trash2, Wand2 } from "lucide-react";
+import { Plus, Copy, Trash2, Wand2, List } from "lucide-react";
 import { clsx } from "clsx";
 import { Badge, Button, Field, Input, Select, Toggle, useToast } from "./ui";
 import { useSession } from "./session";
@@ -10,19 +10,44 @@ import { api, useApi } from "@/lib/client";
 type Variant = { _id?: string; barcode: string; attrs: Record<string, string>; mrp: string; retailPrice: string; wholesalePrice: string; discountPct: string; costPrice: string; active?: boolean; stock?: number };
 const blankVariant = (): Variant => ({ barcode: "", attrs: {}, mrp: "", retailPrice: "", wholesalePrice: "", discountPct: "", costPrice: "" });
 
+const COLOURS = ["Red", "Maroon", "Pink", "Rani Pink", "Peach", "Orange", "Mustard", "Yellow", "Cream", "Off White", "White", "Beige", "Gold", "Silver", "Grey", "Black",
+  "Navy Blue", "Royal Blue", "Sky Blue", "Teal", "Turquoise", "Green", "Bottle Green", "Mint", "Olive", "Purple", "Lavender", "Wine", "Magenta", "Brown", "Multicolour"];
+export const SIZES = ["Free Size", "XS", "S", "M", "L", "XL", "XXL", "3XL", "4XL", "5XL", "28", "30", "32", "34", "36", "38", "40", "42", "44", "46"];
+/** Size / Colour can be added to any product, even when its category does not define them */
+const BUILTIN: Record<string, any> = {
+  size: { key: "size", label: "Size", type: "select", options: SIZES, variant: true, builtin: true },
+  color: { key: "color", label: "Colour", type: "text", variant: true, builtin: true },
+};
+
+/** Select with a fixed list + "Add new…" so staff are never stuck with a missing option */
 function AttrInput({ def, value, onChange }: { def: any; value: string; onChange: (v: string) => void }) {
-  if (def.type === "select") return (
-    <Select value={value || ""} onChange={(e) => onChange(e.target.value)}>
-      <option value="">—</option>{def.options.map((o: string) => <option key={o}>{o}</option>)}
-    </Select>
-  );
+  const options: string[] = def.options || [];
+  const [custom, setCustom] = useState(false);
+  if (def.type === "select") {
+    if (custom || (value && !options.includes(value))) return (
+      <div className="flex gap-1.5">
+        <Input autoFocus={custom} value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={`New ${def.label.toLowerCase()}`} />
+        {options.length > 0 && <Button variant="ghost" size="icon" title="Choose from list" onClick={() => { setCustom(false); onChange(""); }}><List className="h-4 w-4" /></Button>}
+      </div>
+    );
+    return (
+      <Select value={value || ""} onChange={(e) => (e.target.value === "__new" ? (setCustom(true), onChange("")) : onChange(e.target.value))}>
+        <option value="">—</option>{options.map((o) => <option key={o}>{o}</option>)}
+        <option value="__new">+ Add new…</option>
+      </Select>
+    );
+  }
   if (def.type === "color") return (
     <div className="flex gap-2">
       <input type="color" value={value || "#7a1426"} onChange={(e) => onChange(e.target.value)} className="h-11 w-12 shrink-0 cursor-pointer rounded-xl border border-cream-300 bg-white p-1" />
       <Input value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder="#hex" />
     </div>
   );
-  return <Input type={def.type === "number" ? "number" : "text"} value={value || ""} onChange={(e) => onChange(e.target.value)} />;
+  const isColour = /^colou?r$/i.test(def.key) || /^colou?r$/i.test(def.label);
+  return <>
+    <Input type={def.type === "number" ? "number" : "text"} list={isColour ? "averon-colours" : undefined} value={value || ""} onChange={(e) => onChange(e.target.value)} placeholder={isColour ? "e.g. Maroon" : undefined} />
+    {isColour && <datalist id="averon-colours">{COLOURS.map((c) => <option key={c} value={c} />)}</datalist>}
+  </>;
 }
 
 function StepTitle({ n, children, className }: { n: number; children: React.ReactNode; className?: string }) {
@@ -49,13 +74,18 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
     : [{ ...blankVariant(), barcode: defaultBarcode || "" }]);
   const [opening, setOpening] = useState<{ location: string; qty: Record<number, string> }>({ location: activeLoc?._id || "", qty: {} });
   const [saving, setSaving] = useState(false);
+  // built-in Size / Colour switched on for this product (auto-on when saved variants already use them)
+  const [extra, setExtra] = useState<string[]>(() => Object.keys(BUILTIN).filter((k) => (initial?.variants || []).some((v: any) => v.attrs?.[k])));
+  const [quickNew, setQuickNew] = useState("");
 
   const all = (cats?.categories || []).filter((c) => c.active !== false || c._id === f.category || c._id === f.subcategory);
   const tops = all.filter((c) => !c.parent);
   const subs = all.filter((c) => String(c.parent) === String(f.category));
   const cat = all.find((c) => c._id === f.category);
   const sub = all.find((c) => c._id === f.subcategory);
-  const defs = useMemo(() => [...(cat?.attributes || []), ...(sub?.attributes || [])], [cat, sub]);
+  const catDefs = useMemo(() => [...(cat?.attributes || []), ...(sub?.attributes || [])], [cat, sub]);
+  const missingBuiltin = Object.keys(BUILTIN).filter((k) => !catDefs.some((d) => d.key === k));
+  const defs = useMemo(() => [...catDefs, ...extra.filter((k) => !catDefs.some((d) => d.key === k)).map((k) => BUILTIN[k])], [catDefs, extra]);
   const productDefs = defs.filter((d) => !d.variant);
   const variantDefs = defs.filter((d) => d.variant);
   const quickDef = variantDefs.find((d) => d.type === "select" && d.options?.length);
@@ -125,12 +155,16 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
       <section className="rounded-2xl border border-cream-300 bg-cream-50/70 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm"><span className="text-ink-500">Category</span> <b className="text-brand-800">{cat.name}</b>{sub && <> › <b className="text-brand-800">{sub.name}</b></>}</div>
-          <button type="button" className="text-sm font-medium text-brand-700 hover:underline" onClick={() => setF({ ...f, category: "", subcategory: "", attrs: {} })}>Change category</button>
+          <button type="button" className="text-sm font-medium text-brand-700 hover:underline" onClick={() => setF({ ...f, category: "", subcategory: "" })}>Change category</button>
         </div>
         {subs.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {subs.map((x) => (
-              <button key={x._id} type="button" onClick={() => setF({ ...f, subcategory: f.subcategory === x._id ? "" : x._id })}
+              <button key={x._id} type="button" onClick={() => {
+                const on = f.subcategory !== x._id;
+                const match = on ? productDefs.find((d) => d.type === "select" && d.options?.some((o: string) => o.toLowerCase() === x.name.toLowerCase())) : null;
+                setF({ ...f, subcategory: on ? x._id : "", attrs: match ? { ...f.attrs, [match.key]: match.options.find((o: string) => o.toLowerCase() === x.name.toLowerCase()) } : f.attrs });
+              }}
                 className={clsx("rounded-full border px-3 py-1 text-sm transition", f.subcategory === x._id ? "border-brand-700 bg-brand-700 text-white" : "border-cream-300 bg-white hover:border-brand-300")}>{x.name}</button>
             ))}
           </div>
@@ -153,15 +187,28 @@ export function ProductForm({ initial, onSaved, defaultBarcode, compact }: { ini
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <StepTitle n={2} className="mb-0">{variantDefs.length ? `${variantDefs.filter((d) => d.type !== "color").map((d) => d.label).join(" / ")}, barcode & price` : "Barcode & price"}</StepTitle>
-          <Button size="sm" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={addVariant}>Add variant</Button>
+          <div className="flex flex-wrap gap-2">
+            {missingBuiltin.map((k) => { const on = extra.includes(k); return (
+              <Button key={k} size="sm" variant={on ? "secondary" : "outline"} onClick={() => {
+                if (on && variants.some((v) => v.attrs[k] && v._id)) return toast(`Saved variants use ${BUILTIN[k].label.toLowerCase()} – clear it on each variant first`, "info");
+                setExtra(on ? extra.filter((x) => x !== k) : [...extra, k]);
+                if (on) setVariants((vs) => vs.map((v) => { const a = { ...v.attrs }; delete a[k]; return { ...v, attrs: a }; }));
+              }}>{on ? `– ${BUILTIN[k].label}` : `+ ${BUILTIN[k].label}`}</Button>
+            ); })}
+            <Button size="sm" variant="outline" icon={<Plus className="h-4 w-4" />} onClick={addVariant}>Add variant</Button>
+          </div>
         </div>
         {quickDef && (
           <div className="mb-3 rounded-2xl border border-dashed border-cream-300 p-3">
             <div className="mb-2 text-xs font-medium text-ink-500">Quick add by {quickDef.label.toLowerCase()}: each one becomes a separate item with its own barcode</div>
             <div className="flex flex-wrap gap-1.5">
-              {quickDef.options.map((o: string) => { const on = variants.some((v) => v.attrs[quickDef.key] === o); return (
+              {[...quickDef.options, ...[...new Set(variants.map((v) => v.attrs[quickDef.key]).filter((x) => x && !quickDef.options.includes(x)))]].map((o: string) => { const on = variants.some((v) => v.attrs[quickDef.key] === o); return (
                 <button key={o} type="button" onClick={() => toggleQuick(o)} className={clsx("min-w-10 rounded-lg border px-2.5 py-1 text-sm transition", on ? "border-brand-700 bg-brand-700 text-white" : "border-cream-300 bg-white hover:border-brand-300")}>{o}</button>
               ); })}
+              <form className="flex" onSubmit={(e) => { e.preventDefault(); const v = quickNew.trim(); if (v && !variants.some((x) => x.attrs[quickDef.key] === v)) toggleQuick(v); setQuickNew(""); }}>
+                <input value={quickNew} onChange={(e) => setQuickNew(e.target.value)} placeholder="+ other" aria-label={`Add another ${quickDef.label.toLowerCase()}`}
+                  className="w-20 rounded-lg border border-dashed border-cream-300 bg-white px-2 py-1 text-sm outline-none focus:border-brand-400" />
+              </form>
             </div>
           </div>
         )}

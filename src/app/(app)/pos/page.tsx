@@ -279,7 +279,7 @@ function PosInner() {
           ) : editing?.creditNoteApplied?.amount ? (
             <div className="rounded-xl bg-gold-50 px-3 py-2 text-sm">Credit note {editing.creditNoteApplied.number} · {inr(editing.creditNoteApplied.amount)} (kept)</div>
           ) : (
-            <Button variant="ghost" size="sm" className="w-full border border-dashed border-cream-300" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setCnModal(true)}>Redeem credit note (OTP)</Button>
+            <Button variant="ghost" size="sm" className="w-full border border-dashed border-cream-300" icon={<ShieldCheck className="h-4 w-4" />} onClick={() => setCnModal(true)}>Adjust credit note (CN no. + OTP)</Button>
           )}
         </div>
       </section>
@@ -434,7 +434,7 @@ function PosInner() {
       <div className="h-24 lg:hidden" />
       <Modal open={checkout} onClose={() => setCheckout(false)} title="Checkout" size="md">{checkoutPanel}</Modal>
 
-      <CameraScanner open={camera} onClose={() => setCamera(false)} onCode={(c) => lookup(c)} />
+      <CameraScanner continuous open={camera} onClose={() => setCamera(false)} onCode={(c) => lookup(c, true)} />
       <CreditNoteRedeem open={cnModal} onClose={() => setCnModal(false)} location={location} onApplied={(x) => { setCn({ ...x, amount: x.balance }); setCnModal(false); }} />
 
       <Modal open={!!done} onClose={() => { setDone(null); reset(); }} title={<span className="flex items-center gap-2 text-emerald-700"><CheckCircle2 className="h-5 w-5" />Bill saved · {done?.number}</span>} size="lg"
@@ -525,41 +525,86 @@ function CreditNoteRedeem({ open, onClose, location, onApplied }: { open: boolea
   const [number, setNumber] = useState("");
   const [info, setInfo] = useState<any>(null);
   const [otp, setOtp] = useState("");
+  const [mode, setMode] = useState<"otp" | "here" | "remote">("otp");
+  const [mgr, setMgr] = useState({ email: "", password: "" });
+  const [remote, setRemote] = useState<"" | "pending" | "rejected">("");
   const [busy, setBusy] = useState(false);
   const { toast } = useToast();
-  useEffect(() => { if (!open) { setNumber(""); setInfo(null); setOtp(""); } }, [open]);
-  async function send() {
+  useEffect(() => { if (!open) { setNumber(""); setInfo(null); setOtp(""); setMode("otp"); setMgr({ email: "", password: "" }); setRemote(""); } }, [open]);
+  const done = (r: any, how: string) => { onApplied({ number: r.number, balance: r.balance, token: r.token }); toast(`Credit note ${r.number} unlocked${how}`); };
+  // poll the manager's decision while a remote request is pending
+  useEffect(() => {
+    if (remote !== "pending" || !info) return;
+    const t = setInterval(async () => {
+      try {
+        const r = await api(`/api/credit-notes/approval?id=${info.creditNote._id}`);
+        if (r.status === "approved" && r.token) { clearInterval(t); done(r, ` – approved by ${r.approvedBy}`); }
+        else if (r.status === "rejected") { clearInterval(t); setRemote("rejected"); toast(`Rejected by ${r.approvedBy || "manager"}`, "error"); }
+      } catch { /* keep polling */ }
+    }, 3000);
+    return () => clearInterval(t);
+  }, [remote, info]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function find() {
+    if (!number.trim()) { toast("Credit note number is required", "error"); return; }
     setBusy(true);
-    try { const r = await api("/api/credit-notes/otp", { body: { number, location } }); setInfo(r); if (r.sent) toast("OTP sent to customer's WhatsApp"); }
+    try { const r = await api("/api/credit-notes/otp", { body: { number, location } }); setInfo(r); setOtp(""); if (r.sent) toast("OTP sent to customer's WhatsApp"); if (!r.sent) setMode(r.creditNote.canOverride ? "otp" : "here"); }
     catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
   }
-  async function verify(override = false) {
+  async function verify(body: Record<string, unknown>, how = "") {
     setBusy(true);
-    try { const r = await api("/api/credit-notes/verify", { body: { id: info.creditNote._id, otp, override } }); onApplied({ number: r.number, balance: r.balance, token: r.token }); toast("Credit note verified"); }
+    try { const r = await api("/api/credit-notes/verify", { body: { id: info.creditNote._id, ...body } }); done(r, r.approvedBy ? ` – approved by ${r.approvedBy}` : how); }
+    catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
+  }
+  async function requestRemote() {
+    setBusy(true);
+    try { await api("/api/credit-notes/approval", { body: { id: info.creditNote._id, location, reason: "Customer could not share OTP" } }); setRemote("pending"); toast("Request sent. Waiting for the manager…"); }
     catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
   }
   return (
-    <Modal open={open} onClose={onClose} title="Redeem credit note" size="sm">
+    <Modal open={open} onClose={onClose} title="Adjust credit note" size="sm">
       {!info ? (
-        <form onSubmit={(e) => { e.preventDefault(); send(); }} className="space-y-3">
-          <Field label="Credit note number"><Input autoFocus className="uppercase" value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} placeholder="CN/AVR1/25-26/0001" /></Field>
-          <Button type="submit" className="w-full" loading={busy}>Find &amp; send OTP</Button>
+        <form onSubmit={(e) => { e.preventDefault(); find(); }} className="space-y-3">
+          <Field label="Credit note number" required hint="Mandatory – printed on the customer's credit note"><Input autoFocus required className="uppercase" value={number} onChange={(e) => setNumber(e.target.value.toUpperCase())} placeholder="CN/AVR1/25-26/0001" /></Field>
+          <Button type="submit" className="w-full" loading={busy} disabled={!number.trim()}>Find &amp; send OTP</Button>
+          <p className="text-center text-xs text-ink-500">An OTP goes to the customer&apos;s registered mobile. Without the OTP, a manager or admin must approve.</p>
         </form>
       ) : (
         <div className="space-y-3">
           <div className="rounded-xl bg-gold-50 p-3 text-sm">
-            <div className="font-semibold">{info.creditNote.number}</div>
-            <div>{info.creditNote.customer} · {info.creditNote.phone}</div>
+            <div className="flex items-center justify-between"><span className="font-semibold">{info.creditNote.number}</span><button className="text-xs text-brand-700 underline" onClick={() => { setInfo(null); setRemote(""); }}>Change</button></div>
+            <div>{info.creditNote.customer} · {info.creditNote.phone || "no mobile"}</div>
             <div className="mt-1 text-lg font-bold text-brand-800">Balance {inr(info.creditNote.balance)}</div>
           </div>
           {info.message && <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">{info.message}</p>}
-          {info.devOtp && <p className="text-xs text-ink-500">Development OTP: <b>{info.devOtp}</b></p>}
-          <Field label="OTP received by customer"><Input inputMode="numeric" maxLength={6} autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} className="text-center text-xl tracking-[0.5em]" /></Field>
-          <Button className="w-full" loading={busy} disabled={otp.length !== 6} onClick={() => verify(false)}>Verify &amp; apply</Button>
-          <div className="flex justify-between">
-            <Button variant="ghost" size="sm" onClick={send}>Resend OTP</Button>
-            {info.creditNote.canOverride && <Button variant="ghost" size="sm" onClick={() => verify(true)}>Approve as manager</Button>}
-          </div>
+          <Segmented className="w-full" value={mode} onChange={setMode} options={[{ value: "otp", label: "Customer OTP" }, { value: "here", label: "Manager here" }, { value: "remote", label: "Ask manager" }]} />
+          {mode === "otp" && <>
+            {info.devOtp && <p className="text-xs text-ink-500">Development OTP: <b>{info.devOtp}</b></p>}
+            <Field label="OTP received by customer"><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} className="text-center text-xl tracking-[0.5em]" /></Field>
+            <Button className="w-full" loading={busy} disabled={otp.length !== 6} onClick={() => verify({ otp })}>Verify &amp; adjust</Button>
+            <div className="flex justify-between">
+              <Button variant="ghost" size="sm" onClick={find}>Resend OTP</Button>
+              {info.creditNote.canOverride && <Button variant="ghost" size="sm" onClick={() => verify({ override: true })}>Approve as manager</Button>}
+            </div>
+          </>}
+          {mode === "here" && (
+            <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); verify({ manager: mgr }); }}>
+              <p className="text-xs text-ink-500">The manager or admin enters their own login to approve this adjustment. They stay signed out; you stay signed in.</p>
+              <Input type="email" autoComplete="off" placeholder="Manager email" value={mgr.email} onChange={(e) => setMgr({ ...mgr, email: e.target.value })} />
+              <Input type="password" autoComplete="new-password" placeholder="Manager password" value={mgr.password} onChange={(e) => setMgr({ ...mgr, password: e.target.value })} />
+              <Button type="submit" className="w-full" loading={busy} disabled={!mgr.email || !mgr.password}>Approve &amp; adjust</Button>
+            </form>
+          )}
+          {mode === "remote" && (
+            <div className="space-y-2.5 text-sm">
+              {remote === "pending" ? (
+                <div className="flex items-center gap-3 rounded-xl border border-cream-300 bg-cream-50 p-3"><span className="h-4 w-4 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" /><span>Waiting for a manager to approve on their phone or computer…</span></div>
+              ) : <>
+                {remote === "rejected" && <p className="rounded-xl bg-red-50 px-3 py-2 text-xs text-red-700">The manager rejected this request.</p>}
+                <p className="text-xs text-ink-500">Sends a request to managers and admins. They see it in the app and approve with one tap; this screen updates automatically.</p>
+                <Button className="w-full" loading={busy} onClick={requestRemote}>{remote === "rejected" ? "Request again" : "Send approval request"}</Button>
+              </>}
+            </div>
+          )}
         </div>
       )}
     </Modal>

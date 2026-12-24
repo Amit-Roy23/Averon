@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { route, body, escapeRegex, assertLocation } from "@/lib/api";
 import { Product, Stock, Category } from "@/models";
-import { prepareProduct } from "@/lib/validators";
+import { prepareProduct, learnSelectOptions } from "@/lib/validators";
 import { nextBarcode } from "@/lib/counters";
 import { getSettings } from "@/lib/settings";
 import { applyStock } from "@/lib/stock";
@@ -68,6 +68,7 @@ export const POST = route(async ({ req, user }) => {
   const d = await body<Record<string, any>>(req); // eslint-disable-line @typescript-eslint/no-explicit-any
   const s = await getSettings();
   const data = await prepareProduct(d, () => nextBarcode(s.barcodePrefix || "AV"));
+  await learnSelectOptions(data).catch(() => {});
   const p = await Product.create(data);
   // optional opening stock: { location, qty: { [index]: number } }
   if (d.openingStock?.location) {
